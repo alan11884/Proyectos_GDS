@@ -359,14 +359,14 @@ def external_locations(request):
     data = []
 
     if source in ('all', 'site_surveys', 'site-surveys', 'surveys'):
-        surveys = SiteSurvey.objects.exclude(lat__isnull=True).exclude(lng__isnull=True)
+        surveys = SiteSurvey.objects.all()
         if updated_after:
             surveys = surveys.filter(updated_at__gte=updated_after)
         surveys = surveys.order_by('-updated_at', '-id')[:limit]
         data.extend(site_survey_location(item) for item in surveys)
 
     if source in ('all', 'reports', 'reportes'):
-        reports = Report.objects.exclude(lat__isnull=True).exclude(lng__isnull=True)
+        reports = Report.objects.all()
         if updated_after:
             reports = reports.filter(updated_at__gte=updated_after)
         reports = reports.order_by('-updated_at', '-id')[:limit]
