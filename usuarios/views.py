@@ -1,4 +1,5 @@
 from django.shortcuts import render, redirect, get_object_or_404
+from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from accounts.models import CustomUser
@@ -208,6 +209,4 @@ def get_personnel_api(request):
             'role': user.role,
             'photo': user.get_photo_url() if user.photo else '',
         })
-    return render(request, 'usuarios/api_personnel.json', {
-        'usuarios': usuarios
-    }, content_type='application/json')
+    return JsonResponse(usuarios, safe=False)
