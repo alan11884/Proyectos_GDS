@@ -94,10 +94,10 @@
         <button type="button" class="gps-map-layer-btn active" data-layer="streets" title="Mapa de Calles">
           <i data-lucide="map"></i> Calles
         </button>
-        <button type="button" class="gps-map-layer-btn" data-layer="detail" title="Mapa detallado sin API key">
+        <button type="button" class="gps-map-layer-btn" data-layer="detail" title="Vista detallada por satélite">
           <i data-lucide="scan-search"></i> Detalle
         </button>
-        <button type="button" class="gps-map-layer-btn" data-layer="topo" title="Mapa de terreno sin API key">
+        <button type="button" class="gps-map-layer-btn" data-layer="topo" title="Mapa topográfico del terreno">
           <i data-lucide="mountain"></i> Terreno
         </button>
       </div>
@@ -142,15 +142,15 @@
         maxZoom: 19,
         maxNativeZoom: 19
       }),
-      detail: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+      detail: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
         attribution: 'Tiles &copy; Esri',
         maxZoom: 19,
         maxNativeZoom: 19
       }),
-      topo: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Terrain_Base/MapServer/tile/{z}/{y}/{x}', {
+      topo: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
         attribution: 'Tiles &copy; Esri',
-        maxZoom: 16,
-        maxNativeZoom: 13
+        maxZoom: 19,
+        maxNativeZoom: 19
       })
     };
 

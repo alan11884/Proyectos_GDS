@@ -382,11 +382,33 @@
     border-top: 1px solid var(--card-border);
   }
 
+  .live-photo-meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 3px;
+  }
+
+  .live-photo-author {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--text-primary);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .live-photo-time {
     font-size: 10px;
     font-weight: 700;
     color: var(--text-muted);
     text-transform: uppercase;
+    flex-shrink: 0;
   }
 
   .live-photo-caption {
@@ -788,10 +810,16 @@
         <div class="live-card-body">
           <div class="photo-stream-grid" id="photoStream">
             {% for photo in report.photos.all %}
-            <div class="live-photo-card" id="photo-card-{{ photo.id }}" data-photo-id="{{ photo.id }}" onclick="verFotoModal('/media/{{ photo.path }}', '{{ photo.descripcion|default:''|escapejs }}')">
+            <div class="live-photo-card" id="photo-card-{{ photo.id }}" data-photo-id="{{ photo.id }}" onclick="verFotoModal('/media/{{ photo.path }}', '{{ photo.descripcion|default:''|escapejs }}', '{% if photo.user %}{{ photo.user.name|default:photo.user.username|escapejs }}{% else %}Sin autor{% endif %}')">
               <img src="/media/{{ photo.path }}" alt="Evidencia de campo" loading="lazy">
               <div class="live-photo-footer">
-                <div class="live-photo-time">{{ photo.created_at|date:"H:i:s" }}</div>
+                <div class="live-photo-meta-row">
+                  <span class="live-photo-author" title="Subida por {% if photo.user %}{{ photo.user.name|default:photo.user.username }}{% else %}Sin autor{% endif %}">
+                    <i data-lucide="user" style="width:11px;height:11px;flex-shrink:0;"></i>
+                    {% if photo.user %}{{ photo.user.name|default:photo.user.username }}{% else %}Sin autor{% endif %}
+                  </span>
+                  <span class="live-photo-time">{{ photo.created_at|date:"H:i:s" }}</span>
+                </div>
                 <div class="live-photo-caption" id="caption-{{ photo.id }}" title="{{ photo.descripcion|default:'Sin notas' }}">
                   {{ photo.descripcion|default:"Sin notas" }}
                 </div>
@@ -1079,19 +1107,29 @@
                 card.id = `photo-card-${photo.id}`;
                 card.dataset.photoId = photo.id;
                 card.style.animation = "fadeInDown 0.4s ease";
-                card.onclick = () => verFotoModal(photo.url, photo.descripcion || "");
+                const uploader = photo.uploaded_by || 'Sin autor';
+                card.onclick = () => verFotoModal(photo.url, photo.descripcion || "", uploader);
 
                 card.innerHTML = `
                   <span class="new-photo-tag">Nueva</span>
                   <img src="${photo.url}" alt="Evidencia en vivo" loading="lazy">
                   <div class="live-photo-footer">
-                    <div class="live-photo-time">${photo.created_at}</div>
+                    <div class="live-photo-meta-row">
+                      <span class="live-photo-author" title="Subida por ${escapeHtml(uploader)}">
+                        <i data-lucide="user" style="width:11px;height:11px;flex-shrink:0;"></i>
+                        ${escapeHtml(uploader)}
+                      </span>
+                      <span class="live-photo-time">${escapeHtml(photo.created_at)}</span>
+                    </div>
                     <div class="live-photo-caption" id="caption-${photo.id}" title="${escapeHtml(photo.descripcion || 'Sin notas')}">
                       ${escapeHtml(photo.descripcion || 'Sin notas')}
                     </div>
                   </div>
                 `;
-                if (stream) stream.prepend(card);
+                if (stream) {
+                  stream.prepend(card);
+                  if (window.lucide) lucide.createIcons();
+                }
               } else {
                 // Actualizar descripción si el técnico la editó
                 const capEl = document.getElementById(`caption-${photo.id}`);
@@ -1160,13 +1198,14 @@
     }
 
     // Modal de fotos
-    window.verFotoModal = function(url, caption) {
+    window.verFotoModal = function(url, caption, uploader) {
       const modal = document.getElementById("photoModal");
       const img = document.getElementById("modalImg");
       const cap = document.getElementById("modalCaption");
       if (modal && img) {
         img.src = url;
-        cap.textContent = caption || "";
+        const prefix = uploader ? `Subida por ${uploader}` : "";
+        cap.textContent = caption ? (prefix ? `${prefix} · ${caption}` : caption) : prefix;
         modal.classList.add("active");
       }
     };

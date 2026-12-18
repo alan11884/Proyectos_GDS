@@ -1,5 +1,6 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth import get_user_model
 from django.contrib import messages
 from django.http import JsonResponse, Http404, HttpResponse, HttpResponseForbidden, FileResponse
 import logging
@@ -14,6 +15,7 @@ from django.conf import settings
 from django.core.files.storage import default_storage
 from dashboard.models import Report, Vehicle, SiteSurvey, ReportPhoto, ReportMaterial, ReportExpense, ReporteVisita, ReportGPSPing, ReportTechnicalMemory, ReporteFotografico, ReporteFotograficoFoto, Cotizacion, ReportOfflineEvent
 from dashboard.notifications import admins_and, notify_users, report_people, users_by_names
+from dashboard.document_images import docx_image_stream
 from .forms import ReportExpenseForm
 
 
@@ -263,6 +265,12 @@ def _can_create_report(user):
     ]
 
 
+def _can_manage_payment_method(user):
+    return user.is_authenticated and user.role in {
+        'admin', 'admin_ventas', 'cotizadores',
+    }
+
+
 def _can_edit_report(user, report=None):
     if not user.is_authenticated:
         return False
@@ -282,8 +290,54 @@ def _can_manage_report_expenses(user):
     return user.is_authenticated and user.role == 'admin'
 
 
+def _photo_uploader_name(photo):
+    user = getattr(photo, 'user', None)
+    if not user:
+        return 'Sin autor'
+    return (getattr(user, 'name', None) or getattr(user, 'username', None) or getattr(user, 'email', None) or '').strip() or 'Usuario'
+
+
+def _can_delete_report_photo(user, photo):
+    if not user or not user.is_authenticated:
+        return False
+    report = getattr(photo, 'report', None)
+    if report:
+        for summary in report.visitas.exclude(resumen_diario={}).values_list('resumen_diario', flat=True):
+            if any(str(item.get('id')) == str(photo.id) for item in (summary or {}).get('fotos', [])):
+                return False
+    if user.role == 'admin':
+        return True
+    return photo.user_id is not None and photo.user_id == user.id
+
+
 def _post_list(request, name):
     return request.POST.getlist(name) + request.POST.getlist(f'{name}[]')
+
+
+def _visit_driver_options():
+    return (
+        get_user_model().objects
+        .filter(is_active=True)
+        .exclude(role='cliente')
+        .order_by('name', 'id')
+    )
+
+
+def _visit_driver_from_id(value):
+    if not value:
+        return None
+    try:
+        driver_id = int(value)
+    except (TypeError, ValueError):
+        return None
+    return _visit_driver_options().filter(pk=driver_id).first()
+
+
+def _visit_personal_with_driver(personal, driver):
+    names = [item.strip() for item in str(personal or '').split(',') if item.strip()]
+    if driver and driver.name and driver.name.casefold() not in {item.casefold() for item in names}:
+        names.append(driver.name)
+    return ', '.join(names) or None
 
 
 def _date_or_none(value):
@@ -417,18 +471,133 @@ def _next_service_visit(report, user, service_date):
     )
 
 
+def _build_visit_summary(report, visit, user, closed_at):
+    previous_close = report.visitas.filter(
+        finalizada_at__isnull=False,
+        finalizada_at__lt=closed_at,
+    ).exclude(pk=visit.pk).order_by('-finalizada_at').values_list('finalizada_at', flat=True).first()
+    photos = report.photos.filter(
+        incluir_documento=True,
+        descartada=False,
+        created_at__lte=closed_at,
+    ).select_related('user').order_by('created_at', 'id')
+    if previous_close:
+        photos = photos.filter(created_at__gt=previous_close)
+
+    return {
+        'tipo_servicio': report.tipo_servicio or '',
+        'cotizacion_numero': report.cotizacion_numero or '',
+        'descripcion': report.inst_descripcion or '',
+        'falla_comun': report.falla_comun or '',
+        'falla_otro': report.falla_otro or '',
+        'solucion': report.solucion or '',
+        'notas': report.notas or '',
+        'materiales_extras': report.materiales_extras or '',
+        'validado_por': report.validado_por or '',
+        'validado_ref': report.validado_ref or '',
+        'firma_cliente': report.firma_cliente or '',
+        'cerrada_por': getattr(user, 'name', None) or getattr(user, 'username', None) or '',
+        'cerrada_at': timezone.localtime(closed_at).isoformat(),
+        'materiales': [
+            {'nombre': material.nombre, 'cantidad': material.cantidad}
+            for material in report.materials.all().order_by('id')
+        ],
+        'fotos': [
+            {
+                'id': photo.id,
+                'path': photo.path,
+                'descripcion': photo.descripcion or '',
+                'autor': _photo_uploader_name(photo),
+            }
+            for photo in photos
+        ],
+    }
+
+
+def _clear_report_daily_capture(report):
+    daily_fields = [
+        'falla_comun', 'falla_otro', 'solucion', 'notas', 'materiales_extras',
+        'firma_cliente', 'validado_por', 'validado_ref',
+    ]
+    for field in daily_fields:
+        setattr(report, field, None)
+    report.save(update_fields=[*daily_fields, 'updated_at'])
+    report.materials.all().delete()
+
+
+def _snapshot_legacy_completed_visit(report, user):
+    if report.visitas.filter(resumen_diario__isnull=False).exclude(resumen_diario={}).exists():
+        return None
+    visit = report.visitas.filter(
+        hora_regreso_oficina__isnull=False,
+    ).order_by('-fecha_regreso_oficina', '-hora_regreso_oficina', '-id').first()
+    if not visit or visit.resumen_diario:
+        return None
+    closed_at = timezone.now()
+    visit.resumen_diario = _build_visit_summary(report, visit, user, closed_at)
+    visit.estado_documentacion = ReporteVisita.ESTADO_FINALIZADA
+    visit.finalizada_at = closed_at
+    visit.finalizada_por = user
+    visit.save(update_fields=[
+        'resumen_diario', 'estado_documentacion', 'finalizada_at',
+        'finalizada_por', 'updated_at',
+    ])
+    return visit
+
+
+def _visit_summaries(report):
+    return [
+        {'visit': visit, 'data': visit.resumen_diario or {}}
+        for visit in report.visitas.all().order_by('fecha', 'id')
+        if visit.resumen_diario
+    ]
+
+
 
 @login_required
 def index(request):
     user = request.user
-    reports = Report.for_user(user).select_related('vehicle').prefetch_related('photos').order_by('-created_at')
+    reports = Report.for_user(user).select_related('vehicle').prefetch_related('photos')
+    reports_count = reports.count()
+    report_filters = {
+        'q': (request.GET.get('q') or '').strip(),
+        'fecha': (request.GET.get('fecha') or '').strip(),
+        'estado': (request.GET.get('estado') or '').strip(),
+    }
+    if report_filters['q']:
+        reports = reports.filter(cliente__icontains=report_filters['q'])
+    if report_filters['fecha']:
+        try:
+            filter_date = datetime_type.strptime(report_filters['fecha'], '%Y-%m-%d').date()
+            reports = reports.filter(fecha=filter_date)
+        except ValueError:
+            report_filters['fecha'] = ''
+    valid_statuses = {value for value, _label in Report.STATUS_CHOICES}
+    if report_filters['estado'] == 'vencido':
+        reports = reports.filter(
+            Q(bloqueado_por_retraso=True)
+            | Q(fecha_limite_entrega__lt=timezone.now())
+        ).exclude(status=Report.STATUS_COMPLETADO)
+    elif report_filters['estado'] in valid_statuses:
+        reports = reports.filter(status=report_filters['estado'])
+    elif report_filters['estado']:
+        report_filters['estado'] = ''
+    reports = reports.order_by('-created_at')
+    filtered_reports_count = reports.count()
     standalone_memories = ReportTechnicalMemory.objects.filter(report__isnull=True)
     if user.role != 'admin':
         standalone_memories = standalone_memories.filter(created_by=user)
     standalone_memories = standalone_memories.order_by('-updated_at')
     return render(request, 'reportes/index.html', {
         'reports': reports,
-        'reports_count': reports.count(),
+        'reports_count': reports_count,
+        'filtered_reports_count': filtered_reports_count,
+        'report_filters': report_filters,
+        'report_filters_active': any(report_filters.values()),
+        'report_status_choices': [
+            *Report.STATUS_CHOICES,
+            ('vencido', 'Vencido'),
+        ],
         'standalone_memories': standalone_memories,
     })
 
@@ -991,6 +1160,7 @@ def create(request):
 
     return render(request, 'reportes/create.html', {
         'vehiculos': vehiculos,
+        'conductores': _visit_driver_options(),
         'recent_surveys': list(recent_surveys),
         'preloaded_survey': preloaded_survey,
         'preloaded_survey_payload': json.dumps(_report_survey_payload(preloaded_survey)),
@@ -1169,6 +1339,7 @@ def store(request):
             visita_inicios = _post_list(request, 'visita_inicio') if user.role == 'admin' else []
             visita_fines = _post_list(request, 'visita_fin') if user.role == 'admin' else []
             visita_personal = _post_list(request, 'visita_personal') if user.role == 'admin' else []
+            visita_conductores = _post_list(request, 'visita_conductor_id') if user.role == 'admin' else []
             visita_colaboradores = _post_list(request, 'visita_colaboradores_externos') if user.role == 'admin' else []
             all_visita_techs = [p.strip() for vp in visita_personal if vp for p in vp.split(',') if p.strip()]
             unique_visita_techs = ', '.join(dict.fromkeys(all_visita_techs)) if all_visita_techs else None
@@ -1213,7 +1384,9 @@ def store(request):
                 'firma_cliente': request.POST.get('firma_cliente') or None,
                 'lat': _decimal_or_none(_first_value(request.POST.get('lat'), getattr(site_survey, 'lat', None))),
                 'lng': _decimal_or_none(_first_value(request.POST.get('lng'), getattr(site_survey, 'lng', None))),
-                'forma_pago': request.POST.get('forma_pago') or None,
+                'forma_pago': (
+                    request.POST.get('forma_pago') or None
+                ) if _can_manage_payment_method(user) else None,
                 'notas': request.POST.get('notas') or None,
                 'site_survey': site_survey,
                 'created_by': user,
@@ -1243,10 +1416,15 @@ def store(request):
                 parsed_inicio = _time_or_none(hora_inicio)
                 parsed_fin = _time_or_none(hora_fin)
                 personal_str = (visita_personal[i] if i < len(visita_personal) else None) or None
+                driver = _visit_driver_from_id(
+                    visita_conductores[i] if i < len(visita_conductores) else None
+                )
+                personal_str = _visit_personal_with_driver(personal_str, driver)
                 colab_str = (visita_colaboradores[i] if i < len(visita_colaboradores) else None) or None
-                if parsed_fecha or parsed_inicio or parsed_fin or personal_str or colab_str:
+                if parsed_fecha or parsed_inicio or parsed_fin or personal_str or driver or colab_str:
                     ReporteVisita.objects.create(
                         reporte=report,
+                        conductor=driver,
                         fecha=parsed_fecha,
                         hora_inicio=parsed_inicio,
                         hora_fin=parsed_fin,
@@ -1380,7 +1558,79 @@ def admin_expenses(request, pk):
         'expenses_total': total,
         'expense_form': form,
         'editing_expense': expense,
+        'external_api_base_url': getattr(settings, 'EXTERNAL_EXPENSES_API_BASE_URL', ''),
+        'external_api_path': getattr(settings, 'EXTERNAL_EXPENSES_API_PATH', '/api/v1/comprobaciones-viaje/'),
+        'external_api_has_token': bool(getattr(settings, 'EXTERNAL_EXPENSES_API_TOKEN', '')),
     })
+
+
+@login_required
+def admin_expenses_external_preview(request, pk):
+    if not _can_manage_report_expenses(request.user):
+        return JsonResponse({'success': False, 'error': 'Solo el administrador puede consultar gastos externos.'}, status=403)
+    if request.method not in ('GET', 'POST'):
+        return JsonResponse({'success': False, 'error': 'Método no permitido.'}, status=405)
+
+    get_object_or_404(Report.objects.all(), pk=pk)
+    from .external_expenses import ExternalExpensesError, fetch_external_expenses
+
+    if request.method == 'POST':
+        try:
+            body = json.loads(request.body.decode('utf-8') or '{}')
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            body = {}
+        base_url = str(body.get('base_url') or '').strip() or None
+        token = str(body.get('token') or '').strip() or None
+        filters = {
+            'fecha_inicio': str(body.get('fecha_inicio') or '').strip(),
+            'fecha_fin': str(body.get('fecha_fin') or '').strip(),
+            'q': str(body.get('q') or '').strip(),
+        }
+    else:
+        base_url = request.GET.get('base_url', '').strip() or None
+        token = request.headers.get('X-External-Token', '').strip() or None
+        filters = {
+            'fecha_inicio': request.GET.get('fecha_inicio', '').strip(),
+            'fecha_fin': request.GET.get('fecha_fin', '').strip(),
+            'q': request.GET.get('q', '').strip(),
+        }
+
+    try:
+        result = fetch_external_expenses(base_url=base_url, filters=filters, token=token)
+        return JsonResponse({
+            'success': True,
+            'endpoint_url': result['endpoint_url'],
+            'count': len(result['items']),
+            'items': result['items'],
+        })
+    except ExternalExpensesError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+
+
+@login_required
+def admin_expenses_external_import(request, pk):
+    if not _can_manage_report_expenses(request.user):
+        return JsonResponse({'success': False, 'error': 'Solo el administrador puede importar gastos externos.'}, status=403)
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'error': 'Método no permitido.'}, status=405)
+
+    report = get_object_or_404(Report.objects.all(), pk=pk)
+    from .external_expenses import ExternalExpensesError, import_external_items
+
+    try:
+        payload = json.loads(request.body.decode('utf-8') or '{}')
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return JsonResponse({'success': False, 'error': 'Payload JSON inválido.'}, status=400)
+
+    try:
+        summary = import_external_items(report, payload.get('items'), request.user)
+        return JsonResponse({
+            'success': True,
+            **summary,
+            'message': f"Se importaron {summary['created_count']} gasto(s) y se omitieron {summary['skipped_count']} duplicado(s) o inválidos.",
+        })
+    except ExternalExpensesError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
 
 
 @login_required
@@ -1423,7 +1673,7 @@ def admin_expense_delete(request, pk, expense_id):
 def edit(request, pk):
     user = request.user
     report = get_object_or_404(
-        Report.for_user(user).prefetch_related('photos', 'materials', 'visitas'),
+        Report.for_user(user).prefetch_related('photos__user', 'materials', 'visitas'),
         pk=pk
     )
     is_locked = report.esta_bloqueado_para_usuario(user)
@@ -1431,6 +1681,7 @@ def edit(request, pk):
     return render(request, 'reportes/edit.html', {
         'report': report,
         'vehiculos': vehiculos,
+        'conductores': _visit_driver_options(),
         'is_locked': is_locked,
     })
 
@@ -1470,6 +1721,7 @@ def update(request, pk):
             visita_inicios = _post_list(request, 'visita_inicio') if is_schedule_admin else []
             visita_fines = _post_list(request, 'visita_fin') if is_schedule_admin else []
             visita_personal = _post_list(request, 'visita_personal') if is_schedule_admin else []
+            visita_conductores = _post_list(request, 'visita_conductor_id') if is_schedule_admin else []
             visita_colaboradores = _post_list(request, 'visita_colaboradores_externos') if is_schedule_admin else []
             visita_fechas_reales = _post_list(request, 'visita_fecha_real')
             visita_inicios_reales = _post_list(request, 'visita_inicio_real')
@@ -1508,7 +1760,8 @@ def update(request, pk):
                 report.firma_cliente = request.POST.get('firma_cliente') or None
             report.lat = request.POST.get('lat') or None
             report.lng = request.POST.get('lng') or None
-            report.forma_pago = request.POST.get('forma_pago') or None
+            if _can_manage_payment_method(user) and 'forma_pago' in request.POST:
+                report.forma_pago = request.POST.get('forma_pago') or None
             report.notas = request.POST.get('notas') or None
             # El vehículo ya no forma parte del formulario de cierre. Si un
             # reporte antiguo conserva uno, no lo borremos al guardar otros
@@ -1535,27 +1788,35 @@ def update(request, pk):
                     visit = existing_visits_by_id.get(str(visit_id))
                     if visit:
                         submitted_visit_ids.add(visit.id)
+                        if visit.estado_documentacion == ReporteVisita.ESTADO_FINALIZADA:
+                            continue
 
                     fecha = _date_or_none(fecha_value)
                     hora_inicio = _time_or_none(visita_inicios[i] if i < len(visita_inicios) else None)
                     hora_fin = _time_or_none(visita_fines[i] if i < len(visita_fines) else None)
                     personal = (visita_personal[i] if i < len(visita_personal) else None) or None
+                    driver = _visit_driver_from_id(
+                        visita_conductores[i] if i < len(visita_conductores) else None
+                    )
+                    personal = _visit_personal_with_driver(personal, driver)
                     colaboradores = (visita_colaboradores[i] if i < len(visita_colaboradores) else None) or None
-                    if not (fecha or hora_inicio or hora_fin or personal or colaboradores):
+                    if not (fecha or hora_inicio or hora_fin or personal or driver or colaboradores):
                         continue
                     if visit:
                         visit.fecha = fecha
                         visit.hora_inicio = hora_inicio
                         visit.hora_fin = hora_fin
                         visit.personal = personal or None
+                        visit.conductor = driver
                         visit.colaboradores_externos = colaboradores or None
                         visit.save(update_fields=[
-                            'fecha', 'hora_inicio', 'hora_fin', 'personal',
+                            'fecha', 'hora_inicio', 'hora_fin', 'personal', 'conductor',
                             'colaboradores_externos', 'updated_at'
                         ])
                     else:
                         created_visit = ReporteVisita.objects.create(
                             reporte=report,
+                            conductor=driver,
                             fecha=fecha,
                             hora_inicio=hora_inicio,
                             hora_fin=hora_fin,
@@ -1564,8 +1825,12 @@ def update(request, pk):
                         )
                         submitted_visit_ids.add(created_visit.id)
 
-                report.visitas.exclude(id__in=submitted_visit_ids).delete()
+                report.visitas.exclude(id__in=submitted_visit_ids).filter(
+                    estado_documentacion=ReporteVisita.ESTADO_PENDIENTE,
+                ).delete()
                 if report.status == Report.STATUS_COMPLETADO and _pending_service_visits(report).exists():
+                    _snapshot_legacy_completed_visit(report, user)
+                    _clear_report_daily_capture(report)
                     report.status = Report.STATUS_ASIGNADO
                     report.hora_inicio = None
                     report.hora_fin = None
@@ -1595,6 +1860,8 @@ def update(request, pk):
                     )
                     if not visit:
                         continue
+                    if visit.estado_documentacion == ReporteVisita.ESTADO_FINALIZADA:
+                        continue
                     if (hora_inicio_real or hora_fin_real) and not fecha_real:
                         fecha_real = visit.fecha_real or timezone.localdate()
                     visit.fecha_real = fecha_real
@@ -1617,10 +1884,12 @@ def update(request, pk):
                         user=user,
                     )
 
-            # Delete marked photos
+            # Delete marked photos (only own photos unless admin)
             for photo_id in request.POST.getlist('deleted_photos'):
                 try:
-                    photo = ReportPhoto.objects.get(pk=photo_id)
+                    photo = ReportPhoto.objects.get(pk=photo_id, report=report)
+                    if not _can_delete_report_photo(user, photo):
+                        continue
                     from django.core.files.storage import default_storage
                     if default_storage.exists(photo.path):
                         default_storage.delete(photo.path)
@@ -1632,7 +1901,7 @@ def update(request, pk):
             for photo_id, desc in request.POST.items():
                 if photo_id.startswith('existing_foto_descripcion['):
                     pid = photo_id.replace('existing_foto_descripcion[', '').replace(']', '')
-                    ReportPhoto.objects.filter(pk=pid).update(descripcion=desc)
+                    ReportPhoto.objects.filter(pk=pid, report=report).update(descripcion=desc)
 
             # Save new photos
             fotos = request.FILES.getlist('fotos')
@@ -1781,12 +2050,36 @@ def desbloquear_reporte(request, pk):
 
 @login_required
 def export_pdf(request, pk):
-    """Placeholder: PDF generation will be implemented with weasyprint/reportlab."""
     report = get_object_or_404(
-        Report.for_user(request.user).prefetch_related('photos__user', 'materials', 'vehicle'),
+        Report.for_user(request.user).prefetch_related(
+            'photos__user', 'materials', 'vehicle', 'visitas__finalizada_por'
+        ),
         pk=pk
     )
-    return render(request, 'reportes/export_pdf.html', {'report': report})
+    return render(request, 'reportes/export_pdf.html', {
+        'report': report,
+        'visit_summaries': _visit_summaries(report),
+        'visits_for_document': report.visitas.all().order_by('fecha', 'id'),
+        'is_daily_document': False,
+    })
+
+
+@login_required
+def export_visit_pdf(request, pk, visit_id):
+    report = get_object_or_404(
+        Report.for_user(request.user).prefetch_related('visitas__finalizada_por'),
+        pk=pk,
+    )
+    visit = get_object_or_404(report.visitas, pk=visit_id)
+    if not visit.resumen_diario:
+        return HttpResponse('La visita todavía no tiene un cierre diario.', status=409)
+    return render(request, 'reportes/export_pdf.html', {
+        'report': report,
+        'visit_summaries': [{'visit': visit, 'data': visit.resumen_diario}],
+        'visits_for_document': [visit],
+        'daily_visit': visit,
+        'is_daily_document': True,
+    })
 
 
 def _safe_text(value, fallback='No especificado'):
@@ -1819,6 +2112,7 @@ def _set_cell_text(cell, text, bold=False, font_size=9, font_color=None):
         run.font.color.rgb = RGBColor(*font_color)
     paragraph.paragraph_format.space_after = Pt(0)
     paragraph.paragraph_format.space_before = Pt(0)
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT
     cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
 
 
@@ -2052,6 +2346,449 @@ def _add_subsection_title(doc, title):
     paragraph.paragraph_format.space_before = Pt(8)
     paragraph.paragraph_format.space_after = Pt(6)
     paragraph.paragraph_format.keep_with_next = True
+
+
+def _add_report_section_title(doc, title):
+    paragraph = doc.add_paragraph()
+    paragraph.paragraph_format.space_before = Pt(13)
+    paragraph.paragraph_format.space_after = Pt(7)
+    paragraph.paragraph_format.keep_with_next = True
+    p_pr = paragraph._p.get_or_add_pPr()
+    shading = OxmlElement('w:shd')
+    shading.set(qn('w:fill'), '1A5CB0')
+    p_pr.append(shading)
+    run = paragraph.add_run(f'  {title.upper()}')
+    run.bold = True
+    run.font.name = 'Arial'
+    run.font.size = Pt(10)
+    run.font.color.rgb = RGBColor(255, 255, 255)
+
+
+def _add_report_visits_table(doc, visits):
+    table = doc.add_table(rows=1, cols=5)
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    table.autofit = False
+    headers = ['Visita / Fecha', 'Programado', 'Traslado oficina', 'En sitio', 'Personal / externos']
+    widths = [Inches(1.05), Inches(1.1), Inches(1.35), Inches(1.35), Inches(1.65)]
+
+    for index, header in enumerate(headers):
+        cell = table.rows[0].cells[index]
+        _set_cell_text(cell, header, bold=True, font_size=8, font_color=(255, 255, 255))
+        cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+        _shade_cell(cell, '1A5CB0')
+        _set_cell_margins(cell, top=95, start=70, bottom=95, end=70)
+
+    for visit_index, visit in enumerate(visits, start=1):
+        row = table.add_row()
+        row._tr.get_or_add_trPr().append(OxmlElement('w:cantSplit'))
+        time_value = lambda value: value.strftime('%H:%M') if value else 'Pendiente'
+        office_date = _format_date(visit.fecha_salida_oficina) if visit.fecha_salida_oficina else 'Pendiente'
+        site_date = _format_date(visit.fecha_real) if visit.fecha_real else 'Pendiente'
+        values = [
+            f'Visita {visit_index}\n{_format_date(visit.fecha)}',
+            f'{time_value(visit.hora_inicio)}\n{time_value(visit.hora_fin)}',
+            f'{office_date}\n{time_value(visit.hora_salida_oficina)} - '
+            f'{time_value(visit.hora_regreso_oficina)}',
+            f'{site_date}\n{time_value(visit.hora_inicio_real)} - '
+            f'{time_value(visit.hora_fin_real)}',
+            f'{_safe_text(visit.personal)}\nExternos: '
+            f'{_safe_text(visit.colaboradores_externos, "Ninguno")}',
+        ]
+        for column, value in enumerate(values):
+            cell = row.cells[column]
+            _set_cell_text(cell, value, bold=column == 0, font_size=8)
+            if column < 4:
+                cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+            _set_cell_margins(cell, top=105, start=75, bottom=105, end=75)
+            if visit_index % 2 == 0:
+                _shade_cell(cell, 'F5F8FC')
+
+    _set_table_borders(table, color='AFC2D8', size='5')
+    _set_table_fixed_width(table, widths)
+    doc.add_paragraph().paragraph_format.space_after = Pt(0)
+    return table
+
+
+def _add_page_number(paragraph):
+    paragraph.add_run('Página ')
+    field_run = paragraph.add_run()
+    begin = OxmlElement('w:fldChar')
+    begin.set(qn('w:fldCharType'), 'begin')
+    instruction = OxmlElement('w:instrText')
+    instruction.set(qn('xml:space'), 'preserve')
+    instruction.text = ' PAGE '
+    separate = OxmlElement('w:fldChar')
+    separate.set(qn('w:fldCharType'), 'separate')
+    value = OxmlElement('w:t')
+    value.text = '1'
+    end = OxmlElement('w:fldChar')
+    end.set(qn('w:fldCharType'), 'end')
+    field_run._r.append(begin)
+    field_run._r.append(instruction)
+    field_run._r.append(separate)
+    field_run._r.append(value)
+    field_run._r.append(end)
+
+
+def _add_visit_summary_word(doc, visit, data, report, include_client=False):
+    visit_date = visit.fecha_real or visit.fecha
+    _add_report_section_title(
+        doc,
+        f'Jornada del {_format_date(visit_date)}',
+    )
+    rows = [
+        ('Estado', visit.get_estado_documentacion_display()),
+        ('Personal', visit.personal),
+        ('Colaboradores externos', visit.colaboradores_externos),
+        ('Traslado oficina', f'{_format_time(visit.hora_salida_oficina)} - {_format_time(visit.hora_regreso_oficina)}'),
+        ('Trabajo en sitio', f'{_format_time(visit.hora_inicio_real)} - {_format_time(visit.hora_fin_real)}'),
+    ]
+    if include_client:
+        rows = [
+            ('Cliente', report.cliente),
+            ('Dirección', report.direccion),
+            ('Tipo de servicio', data.get('tipo_servicio') or report.tipo_servicio),
+        ] + rows
+    _add_info_table(doc, rows)
+
+    _add_report_section_title(doc, 'Trabajo realizado')
+    failure = ' - '.join(filter(None, [data.get('falla_comun'), data.get('falla_otro')]))
+    _add_info_table(doc, [
+        ('Descripción', data.get('descripcion')),
+        ('Falla / diagnóstico', failure),
+        ('Solución / avance', data.get('solucion')),
+        ('Notas y pendientes', data.get('notas')),
+    ])
+
+    materials = data.get('materiales') or []
+    if materials or data.get('materiales_extras'):
+        _add_report_section_title(doc, 'Materiales utilizados en la jornada')
+        material_rows = [
+            (item.get('nombre'), item.get('cantidad')) for item in materials
+        ]
+        if data.get('materiales_extras'):
+            material_rows.append(('Materiales adicionales', data.get('materiales_extras')))
+        _add_info_table(doc, material_rows)
+
+    signature = data.get('firma_cliente')
+    if signature:
+        _add_report_section_title(doc, 'Aceptación del cliente')
+        try:
+            signature_bytes = base64.b64decode(signature.split(',', 1)[-1])
+            paragraph = doc.add_paragraph()
+            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            paragraph.add_run().add_picture(BytesIO(signature_bytes), width=Inches(2.8))
+            paragraph.add_run(
+                f'\n{_safe_text(data.get("validado_por"), "Firma del cliente")}'
+            )
+        except Exception:
+            logger.warning('No se pudo insertar la firma de la visita %s', visit.id)
+
+    photos = data.get('fotos') or []
+    if photos:
+        _add_report_section_title(doc, 'Evidencia fotográfica de la jornada')
+        table = doc.add_table(rows=0, cols=2)
+        table.alignment = WD_TABLE_ALIGNMENT.CENTER
+        table.autofit = False
+        for offset in range(0, len(photos), 2):
+            row = table.add_row()
+            for column in range(2):
+                cell = row.cells[column]
+                _set_cell_margins(cell, top=110, start=110, bottom=110, end=110)
+                index = offset + column
+                if index >= len(photos):
+                    continue
+                photo = photos[index]
+                paragraph = cell.paragraphs[0]
+                paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                stream = docx_image_stream(photo.get('path'))
+                if stream:
+                    paragraph.add_run().add_picture(
+                        stream, width=Inches(2.95), height=Inches(1.97)
+                    )
+                caption = cell.add_paragraph()
+                caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                caption.add_run(
+                    f'Foto {index + 1}. {_safe_text(photo.get("descripcion"), "Evidencia técnica")}\n'
+                ).font.size = Pt(8.5)
+                author = caption.add_run(
+                    f'Subida por: {_safe_text(photo.get("autor"), "Sin autor registrado")}'
+                )
+                author.bold = True
+                author.font.size = Pt(8)
+        _set_table_borders(table, color='C8D9EE', size='5')
+        _set_table_fixed_width(table, [Inches(3.25), Inches(3.25)])
+
+
+def _word_response(doc, filename):
+    buffer = BytesIO()
+    doc.save(buffer)
+    response = HttpResponse(
+        buffer.getvalue(),
+        content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    )
+    response['Content-Disposition'] = f'attachment; filename={filename}'
+    return response
+
+
+@login_required
+def export_visit_word(request, pk, visit_id):
+    report = get_object_or_404(Report.for_user(request.user), pk=pk)
+    visit = get_object_or_404(report.visitas.select_related('finalizada_por'), pk=visit_id)
+    if not visit.resumen_diario:
+        return HttpResponse('La visita todavía no tiene un cierre diario.', status=409)
+
+    doc = Document()
+    _style_memory_document(doc)
+    section = doc.sections[0]
+    section.top_margin = Inches(0.55)
+    section.bottom_margin = Inches(0.55)
+    title = doc.add_paragraph()
+    title.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    run = title.add_run('REPORTE DIARIO DE SERVICIO')
+    run.bold = True
+    run.font.name = 'Arial'
+    run.font.size = Pt(20)
+    run.font.color.rgb = RGBColor(18, 38, 63)
+    subtitle = doc.add_paragraph()
+    subtitle.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    subtitle.add_run(
+        f'{_safe_text(report.cliente)} | GDS-RT-{report.id:05d}-V{visit.id:03d}'
+    )
+    _add_visit_summary_word(doc, visit, visit.resumen_diario, report, include_client=True)
+    footer = section.footer.paragraphs[0]
+    footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    footer.add_run(f'GDS | GDS-RT-{report.id:05d}-V{visit.id:03d} | ')
+    _add_page_number(footer)
+    return _word_response(
+        doc,
+        f'Reporte_Diario_{report.id:05d}_Visita_{visit.id:03d}.docx',
+    )
+
+
+@login_required
+def export_word(request, pk):
+    report = get_object_or_404(
+        Report.for_user(request.user).select_related('vehicle').prefetch_related(
+            'visitas', 'materials', 'photos__user'
+        ),
+        pk=pk,
+    )
+
+    doc = Document()
+    section = doc.sections[0]
+    section.top_margin = Inches(0.55)
+    section.bottom_margin = Inches(0.55)
+    section.left_margin = Inches(0.65)
+    section.right_margin = Inches(0.65)
+    _style_memory_document(doc)
+
+    logo_path = os.path.join(
+        settings.BASE_DIR, 'static', 'assets', 'img', 'gds-logo-styled.png'
+    )
+    header = section.header
+    header.paragraphs[0].text = ''
+    header_table = header.add_table(rows=1, cols=2, width=Inches(6.9))
+    header_table.autofit = False
+    header_table.columns[0].width = Inches(1.65)
+    header_table.columns[1].width = Inches(5.25)
+    if os.path.exists(logo_path):
+        logo_paragraph = header_table.cell(0, 0).paragraphs[0]
+        logo_paragraph.add_run().add_picture(logo_path, width=Inches(1.35))
+    header_copy = header_table.cell(0, 1).paragraphs[0]
+    header_copy.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    header_title = header_copy.add_run('REPORTE TÉCNICO DE SERVICIO\n')
+    header_title.bold = True
+    header_title.font.name = 'Arial'
+    header_title.font.size = Pt(10)
+    header_title.font.color.rgb = RGBColor(26, 92, 176)
+    header_meta = header_copy.add_run(
+        f'FOLIO GDS-RT-{report.id:05d}  |  {_format_date(report.fecha)}'
+    )
+    header_meta.font.name = 'Arial'
+    header_meta.font.size = Pt(8)
+    header_meta.font.color.rgb = RGBColor(90, 100, 115)
+    header_rule = header.add_paragraph()
+    header_rule.paragraph_format.space_before = Pt(0)
+    header_rule.paragraph_format.space_after = Pt(2)
+    rule_run = header_rule.add_run('━' * 76)
+    rule_run.font.color.rgb = RGBColor(26, 92, 176)
+    rule_run.font.size = Pt(7)
+
+    title = doc.add_paragraph()
+    title.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    title.paragraph_format.space_before = Pt(18)
+    title.paragraph_format.space_after = Pt(5)
+    title_run = title.add_run('REPORTE DE SERVICIO')
+    title_run.bold = True
+    title_run.font.name = 'Arial'
+    title_run.font.size = Pt(22)
+    title_run.font.color.rgb = RGBColor(18, 38, 63)
+    client_title = doc.add_paragraph()
+    client_title.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    client_title.paragraph_format.space_after = Pt(5)
+    client_run = client_title.add_run(_safe_text(report.cliente, 'Cliente no especificado'))
+    client_run.bold = True
+    client_run.font.name = 'Arial'
+    client_run.font.size = Pt(14)
+    client_run.font.color.rgb = RGBColor(26, 92, 176)
+    subtitle = doc.add_paragraph()
+    subtitle.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    subtitle.paragraph_format.space_after = Pt(14)
+    subtitle_run = subtitle.add_run(
+        f'Folio GDS-RT-{report.id:05d}  |  '
+        f'{_safe_text(report.tipo_servicio, "Servicio técnico")}  |  '
+        f'{report.get_status_display()}'
+    )
+    subtitle_run.font.name = 'Arial'
+    subtitle_run.font.size = Pt(9)
+    subtitle_run.font.color.rgb = RGBColor(96, 110, 128)
+
+    _add_report_section_title(doc, 'Información del cliente')
+    _add_info_table(doc, [
+        ('Cliente', report.cliente),
+        ('Dirección', report.direccion),
+        ('Ciudad', report.ciudad),
+        ('Teléfono', report.cliente_telefono),
+        ('Contacto', report.cliente_contacto),
+        ('Forma de pago', report.forma_pago),
+        ('Ubicación', f'{report.lat}, {report.lng}' if report.lat is not None and report.lng is not None else None),
+    ])
+
+    _add_report_section_title(doc, 'Personal asignado')
+    _add_info_table(doc, [
+        ('Técnicos', report.tecnicos),
+        ('Proyectista', report.proyectista),
+        ('Validado por', report.validado_por),
+        ('Referencia / Puesto', report.validado_ref),
+        ('Vehículo', report.vehicle.nombre if report.vehicle else None),
+    ])
+
+    visits = report.visitas.all().order_by('fecha', 'hora_inicio')
+    if visits:
+        _add_report_section_title(doc, 'Visitas registradas')
+        _add_report_visits_table(doc, visits)
+
+    visit_summaries = _visit_summaries(report)
+    if visit_summaries:
+        for index, item in enumerate(visit_summaries):
+            if index:
+                doc.add_page_break()
+            _add_visit_summary_word(doc, item['visit'], item['data'], report)
+        footer = section.footer.paragraphs[0]
+        footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        footer.add_run(f'GDS  |  GDS-RT-{report.id:05d}  |  ')
+        _add_page_number(footer)
+        return _word_response(doc, f'Reporte_Tecnico_{report.id:05d}.docx')
+
+    _add_report_section_title(doc, 'Descripción del servicio')
+    service_rows = [('Tipo de servicio', report.tipo_servicio)]
+    if report.tipo_servicio == 'Programado':
+        service_rows.extend([
+            ('No. cotización', report.cotizacion_numero),
+            ('Descripción', report.inst_descripcion),
+        ])
+    else:
+        failure = ' - '.join(filter(None, [report.falla_comun, report.falla_otro]))
+        service_rows.extend([
+            ('Falla', failure),
+            ('Solución', report.solucion),
+        ])
+    service_rows.append(('Notas', report.notas))
+    _add_info_table(doc, service_rows)
+
+    materials = list(report.materials.all())
+    if materials or report.materiales_extras:
+        _add_report_section_title(doc, 'Materiales utilizados')
+        material_rows = [(material.nombre, material.cantidad) for material in materials]
+        if report.materiales_extras:
+            material_rows.append(('Materiales adicionales', report.materiales_extras))
+        _add_info_table(doc, material_rows)
+
+    if report.firma_cliente:
+        _add_report_section_title(doc, 'Cierre y aceptación del cliente')
+        try:
+            signature_data = report.firma_cliente.split(',', 1)[-1]
+            signature_bytes = base64.b64decode(signature_data)
+            signature_paragraph = doc.add_paragraph()
+            signature_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            signature_paragraph.add_run().add_picture(BytesIO(signature_bytes), width=Inches(2.8))
+            signature_paragraph.add_run(f'\n{_safe_text(report.validado_por, "Firma del cliente")}')
+        except Exception:
+            logger.warning('No se pudo insertar la firma del cliente en el reporte Word %s', report.id)
+
+    photos = list(report.photos.filter(incluir_documento=True, descartada=False).order_by('id'))
+    if photos:
+        _add_report_section_title(doc, 'Evidencia fotográfica')
+        photo_table = doc.add_table(rows=0, cols=2)
+        photo_table.alignment = WD_TABLE_ALIGNMENT.CENTER
+        photo_table.autofit = False
+        for offset in range(0, len(photos), 2):
+            row = photo_table.add_row()
+            tr_pr = row._tr.get_or_add_trPr()
+            cant_split = OxmlElement('w:cantSplit')
+            tr_pr.append(cant_split)
+            for column in range(2):
+                cell = row.cells[column]
+                cell.width = Inches(3.25)
+                _set_cell_margins(cell, top=110, start=110, bottom=110, end=110)
+                photo_index = offset + column
+                if photo_index >= len(photos):
+                    _shade_cell(cell, 'F7FAFD')
+                    continue
+
+                photo = photos[photo_index]
+                image_paragraph = cell.paragraphs[0]
+                image_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                image_paragraph.paragraph_format.space_after = Pt(5)
+                image_stream = docx_image_stream(photo.path)
+                if image_stream:
+                    image_paragraph.add_run().add_picture(
+                        image_stream,
+                        width=Inches(2.95),
+                        height=Inches(1.97),
+                    )
+                else:
+                    missing_run = image_paragraph.add_run('Evidencia no disponible')
+                    missing_run.italic = True
+                    missing_run.font.size = Pt(9)
+                    missing_run.font.color.rgb = RGBColor(120, 130, 144)
+
+                caption = cell.add_paragraph()
+                caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                caption.paragraph_format.space_after = Pt(0)
+                title_run = caption.add_run(
+                    f'Foto {photo_index + 1}. '
+                    f'{_safe_text(photo.descripcion, "Evidencia técnica")}\n'
+                )
+                title_run.font.size = Pt(8.5)
+                title_run.font.color.rgb = RGBColor(80, 94, 112)
+                author_run = caption.add_run(f'Subida por: {_photo_uploader_name(photo)}')
+                author_run.bold = True
+                author_run.font.size = Pt(8)
+                author_run.font.color.rgb = RGBColor(26, 92, 176)
+
+        _set_table_borders(photo_table, color='C8D9EE', size='5')
+        _set_table_fixed_width(photo_table, [Inches(3.25), Inches(3.25)])
+
+    footer = section.footer.paragraphs[0]
+    footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    footer_run = footer.add_run(f'GDS  |  GDS-RT-{report.id:05d}  |  ')
+    footer_run.font.name = 'Arial'
+    footer_run.font.size = Pt(8)
+    footer_run.font.color.rgb = RGBColor(100, 100, 100)
+    _add_page_number(footer)
+
+    buffer = BytesIO()
+    doc.save(buffer)
+    response = HttpResponse(
+        buffer.getvalue(),
+        content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    )
+    response['Content-Disposition'] = (
+        f'attachment; filename=Reporte_Tecnico_{report.id:05d}.docx'
+    )
+    return response
 
 
 def _add_cover_spacer(doc, count=1):
@@ -3095,11 +3832,13 @@ def live_start(request):
         service_visit.hora_salida_oficina = local_now.time().replace(tzinfo=None, microsecond=0)
         service_visit.fecha_regreso_oficina = None
         service_visit.hora_regreso_oficina = None
+        service_visit.estado_documentacion = ReporteVisita.ESTADO_EN_PROGRESO
         service_visit.save(update_fields=[
             'fecha_salida_oficina',
             'hora_salida_oficina',
             'fecha_regreso_oficina',
             'hora_regreso_oficina',
+            'estado_documentacion',
             'updated_at',
         ])
         report.status = Report.STATUS_EN_PROGRESO
@@ -3200,7 +3939,7 @@ def live_monitor(request, pk):
     if user.role not in ['admin', 'admin_ventas', 'soporte_tecnico']:
         raise Http404('Monitoreo no disponible para este rol.')
     report = get_object_or_404(
-        Report.for_user(user).select_related('vehicle', 'created_by').prefetch_related('photos', 'materials', 'visitas'),
+        Report.for_user(user).select_related('vehicle', 'created_by').prefetch_related('photos__user', 'materials', 'visitas'),
         pk=pk
     )
     visit_records = list(report.visitas.all().order_by('fecha', 'hora_inicio', 'id'))
@@ -3248,7 +3987,7 @@ def live_feed(request, pk):
     """Devuelve el estado completo y novedades del reporte para actualización en vivo."""
     user = request.user
     report = get_object_or_404(
-        Report.for_user(user).select_related('vehicle', 'created_by').prefetch_related('photos', 'materials', 'visitas'),
+        Report.for_user(user).select_related('vehicle', 'created_by').prefetch_related('photos__user', 'materials', 'visitas'),
         pk=pk
     )
 
@@ -3257,6 +3996,9 @@ def live_feed(request, pk):
             'id': p.id,
             'url': f'{default_storage.url(p.path)}?v={p.updated_at.timestamp():.0f}',
             'descripcion': p.descripcion or '',
+            'uploaded_by': _photo_uploader_name(p),
+            'uploaded_by_id': p.user_id,
+            'can_delete': _can_delete_report_photo(user, p),
             'created_at': timezone.localtime(p.created_at).strftime('%H:%M:%S'),
             'timestamp': p.created_at.isoformat(),
         }
@@ -3402,8 +4144,10 @@ def live_autosave(request, pk):
         'cliente', 'direccion', 'cliente_telefono', 'cliente_contacto', 'ciudad',
         'tipo_servicio', 'cotizacion_numero', 'inst_especificacion',
         'inst_descripcion', 'falla_otro', 'solucion', 'materiales_extras',
-        'notas', 'validado_por', 'validado_ref', 'firma_cliente', 'forma_pago'
+        'notas', 'validado_por', 'validado_ref', 'firma_cliente'
     ]
+    if _can_manage_payment_method(user):
+        allowed_fields.append('forma_pago')
     if user.role == 'admin':
         allowed_fields.extend(['tecnicos', 'fecha'])
 
@@ -3560,6 +4304,9 @@ def live_upload_photo(request, pk):
             'id': photo_obj.id,
             'url': f'{default_storage.url(file_path)}?v={photo_obj.updated_at.timestamp():.0f}',
             'descripcion': photo_obj.descripcion or '',
+            'uploaded_by': _photo_uploader_name(photo_obj),
+            'uploaded_by_id': photo_obj.user_id,
+            'can_delete': _can_delete_report_photo(user, photo_obj),
             'created_at': timezone.localtime(photo_obj.created_at).strftime('%H:%M:%S'),
         })
 
@@ -3597,6 +4344,11 @@ def live_delete_photo(request, pk, photo_id):
         return JsonResponse({'success': False, 'error': 'Sin permisos', 'locked': is_locked}, status=403)
 
     photo = get_object_or_404(ReportPhoto, pk=photo_id, report=report)
+    if not _can_delete_report_photo(user, photo):
+        return JsonResponse({
+            'success': False,
+            'error': 'La fotografía no puede eliminarse porque pertenece a una jornada cerrada o no tienes permisos.',
+        }, status=403)
     try:
         if default_storage.exists(photo.path):
             default_storage.delete(photo.path)
@@ -3688,6 +4440,7 @@ def live_sync_visita(request, pk):
         inicios = _post_list(request, 'visita_inicio')
         fines = _post_list(request, 'visita_fin')
         personal = _post_list(request, 'visita_personal')
+        conductores = _post_list(request, 'visita_conductor_id')
         colaboradores = _post_list(request, 'visita_colaboradores_externos')
         fechas_reales = _post_list(request, 'visita_fecha_real')
         inicios_reales = _post_list(request, 'visita_inicio_real')
@@ -3701,6 +4454,7 @@ def live_sync_visita(request, pk):
                 'hora_inicio': inicios[i] if i < len(inicios) else None,
                 'hora_fin': fines[i] if i < len(fines) else None,
                 'personal': personal[i] if i < len(personal) else '',
+                'conductor_id': conductores[i] if i < len(conductores) else None,
                 'colaboradores_externos': colaboradores[i] if i < len(colaboradores) else '',
                 'fecha_real': fechas_reales[i] if i < len(fechas_reales) else None,
                 'hora_inicio_real': inicios_reales[i] if i < len(inicios_reales) else None,
@@ -3715,33 +4469,43 @@ def live_sync_visita(request, pk):
                 visit = existing_by_id.get(str(item.get('id')))
                 if visit:
                     submitted_ids.add(visit.id)
+                    if visit.estado_documentacion == ReporteVisita.ESTADO_FINALIZADA:
+                        continue
                 fecha = _date_or_none(item.get('fecha'))
                 inicio = _time_or_none(item.get('hora_inicio'))
                 fin = _time_or_none(item.get('hora_fin'))
+                driver = _visit_driver_from_id(item.get('conductor_id'))
+                personal_value = _visit_personal_with_driver(item.get('personal'), driver)
                 if not (fecha and inicio and fin):
                     continue
                 if visit:
                     visit.fecha = fecha
                     visit.hora_inicio = inicio
                     visit.hora_fin = fin
-                    visit.personal = item.get('personal') or None
+                    visit.personal = personal_value
+                    visit.conductor = driver
                     visit.colaboradores_externos = item.get('colaboradores_externos') or None
                     visit.save(update_fields=[
-                        'fecha', 'hora_inicio', 'hora_fin', 'personal',
+                        'fecha', 'hora_inicio', 'hora_fin', 'personal', 'conductor',
                         'colaboradores_externos', 'updated_at'
                     ])
                 else:
                     visit = ReporteVisita.objects.create(
                         reporte=report,
+                        conductor=driver,
                         fecha=fecha,
                         hora_inicio=inicio,
                         hora_fin=fin,
-                        personal=item.get('personal') or None,
+                        personal=personal_value,
                         colaboradores_externos=item.get('colaboradores_externos') or None,
                     )
                     submitted_ids.add(visit.id)
-            report.visitas.exclude(id__in=submitted_ids).delete()
+            report.visitas.exclude(id__in=submitted_ids).filter(
+                estado_documentacion=ReporteVisita.ESTADO_PENDIENTE,
+            ).delete()
             if report.status == Report.STATUS_COMPLETADO and _pending_service_visits(report).exists():
+                _snapshot_legacy_completed_visit(report, user)
+                _clear_report_daily_capture(report)
                 report.status = Report.STATUS_ASIGNADO
                 report.hora_inicio = None
                 report.hora_fin = None
@@ -3763,6 +4527,8 @@ def live_sync_visita(request, pk):
                     actual_end,
                 )
                 if not visit:
+                    continue
+                if visit.estado_documentacion == ReporteVisita.ESTADO_FINALIZADA:
                     continue
                 if (actual_start or actual_end) and not actual_date:
                     actual_date = visit.fecha_real or timezone.localdate()
@@ -3840,11 +4606,19 @@ def live_complete(request, pk):
         service_visit.hora_salida_oficina = report.hora_inicio or effective_time
     service_visit.fecha_regreso_oficina = effective_datetime.date()
     service_visit.hora_regreso_oficina = effective_time
+    service_visit.estado_documentacion = ReporteVisita.ESTADO_FINALIZADA
+    service_visit.finalizada_at = now
+    service_visit.finalizada_por = user
+    service_visit.resumen_diario = _build_visit_summary(report, service_visit, user, now)
     service_visit.save(update_fields=[
         'fecha_salida_oficina',
         'hora_salida_oficina',
         'fecha_regreso_oficina',
         'hora_regreso_oficina',
+        'estado_documentacion',
+        'resumen_diario',
+        'finalizada_at',
+        'finalizada_por',
         'updated_at',
     ])
 
@@ -3856,6 +4630,8 @@ def live_complete(request, pk):
     report.hora_fin = effective_time
     report.ultima_actividad = now
     report.save()
+    if has_pending_visits:
+        _clear_report_daily_capture(report)
 
     notify_users(
         admins_and(report_people(report) + [user]),

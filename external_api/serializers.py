@@ -258,6 +258,42 @@ def report_summary(report):
     }
 
 
+def pending_service_visit_summary(visit):
+    report = visit.reporte
+    driver = visit.conductor
+    vehicle = report.vehicle
+
+    return {
+        'service_id': report.id,
+        'service_folio': f'GDS-RT-{report.id:05d}',
+        'visit_id': visit.id,
+        'status': visit.estado_documentacion,
+        'service_status': report.status,
+        'service_type': report.tipo_servicio,
+        'driver': {
+            'id': driver.id,
+        } if driver else None,
+        'schedule': {
+            'date': iso_date(visit.fecha),
+            'start_time': iso_time(visit.hora_inicio),
+            'end_time': iso_time(visit.hora_fin),
+        },
+        'destination': {
+            'name': report.cliente,
+            'address': report.direccion,
+            'city': report.ciudad,
+            'lat': decimal_float(report.lat),
+            'lng': decimal_float(report.lng),
+        },
+        'vehicle': {
+            'id': vehicle.id,
+            'name': vehicle.nombre,
+            'plates': vehicle.placas,
+        } if vehicle else None,
+        'updated_at': iso_datetime(visit.updated_at),
+    }
+
+
 def site_survey_location(survey):
     return {
         'id': survey.id,

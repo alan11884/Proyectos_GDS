@@ -14,6 +14,7 @@
         proyectista: [],
         cotizado: [],
         visita: [],
+        drivers: [],
         photos: {}
     };
 
@@ -95,6 +96,7 @@
             proyectista: [],
             cotizado: [],
             visita: [],
+            drivers: [],
             photos: {}
         };
 
@@ -107,6 +109,7 @@
                 ...grouped.proyectista,
                 ...(payload?.soporte || payload?.soporte_tecnico || [])
             ];
+            grouped.drivers = payload?.drivers || [];
             grouped.photos = payload?.photos || {};
             return grouped;
         }
@@ -117,6 +120,10 @@
 
             const role = String(user.role || '').toLowerCase();
             if (user.photo) grouped.photos[name] = user.photo;
+
+            if (!['cliente'].includes(role) && user.id) {
+                grouped.drivers.push({ id: user.id, name, role });
+            }
 
             if (['tecnico', 'tecnicos', 'technical'].includes(role)) {
                 grouped.tecnicos.push(name);
@@ -341,6 +348,29 @@
 
     const renderAllVisitChips = () => {
         document.querySelectorAll('.g-day-row').forEach(renderVisitChipsForRow);
+    };
+
+    const populateDriverSelect = (select) => {
+        if (!select) return;
+        const selected = String(select.value || select.dataset.selected || '');
+        select.innerHTML = '';
+
+        const empty = document.createElement('option');
+        empty.value = '';
+        empty.textContent = 'Sin conductor asignado';
+        select.appendChild(empty);
+
+        (PEOPLE.drivers || []).forEach((driver) => {
+            const option = document.createElement('option');
+            option.value = String(driver.id);
+            option.textContent = driver.name;
+            option.selected = option.value === selected;
+            select.appendChild(option);
+        });
+    };
+
+    const populateDriverSelects = (root = document) => {
+        root.querySelectorAll('.visit-driver-select').forEach(populateDriverSelect);
     };
 
     // ===== Materiales =====
@@ -579,10 +609,17 @@
             card.classList.toggle('is-backup-only', !file.__gdsIncludeInDocument && !file.__gdsDiscarded);
             card.classList.toggle('is-discarded', !!file.__gdsDiscarded);
             const desc = photoDescriptions[index] || '';
+            const authorName = escapeAttr(window.CURRENT_USER_NAME || 'Usuario actual');
             card.innerHTML = `
                 <div class="photo-img">
                     <img src="${url}" alt="Evidencia ${index + 1}">
                     <button type="button" class="photo-del" onclick="removePhoto(${index})">✕</button>
+                </div>
+                <div class="photo-meta">
+                    <span class="photo-author" title="Subida por ${authorName}">
+                        <i data-lucide="user" style="width:11px;height:11px;flex-shrink:0;"></i>
+                        ${authorName}
+                    </span>
                 </div>
                 <div class="photo-desc">
                     <input type="text" class="input input-xs photo-desc-input"
@@ -650,6 +687,7 @@
             const resp = await fetch(window.PERSONNEL_URL || '/api/personnel/');
             const data = await resp.json();
             PEOPLE = normalizePersonnelPayload(data);
+            populateDriverSelects();
             console.log("GDS: Personal cargado dinámicamente", PEOPLE);
         } catch (err) {
             console.error("GDS: Error al cargar personal", err);
@@ -1200,6 +1238,13 @@
                     <input type="hidden" name="visita_personal[]" class="visit-personnel-input">
                 </div>
                 <div class="g-field" style="margin:14px 0 0;">
+                    <label>Conductor de esta visita <span class="g-chip g-chip-opt" style="margin-left:6px;">Opcional</span></label>
+                    <select name="visita_conductor_id[]" class="g-input visit-driver-select">
+                        <option value="">Sin conductor asignado</option>
+                    </select>
+                    <p class="g-helper">Este identificador se comparte con Parque Vehicular para coordinar el traslado.</p>
+                </div>
+                <div class="g-field" style="margin:14px 0 0;">
                     <label>Colaboradores externos de esta visita</label>
                     <textarea name="visita_colaboradores_externos[]" class="g-textarea" style="min-height:80px;" placeholder="Nombre, empresa, contacto o función de apoyo"></textarea>
                 </div>
@@ -1211,6 +1256,7 @@
             }
             container.appendChild(row);
             renderVisitChipsForRow(row);
+            populateDriverSelects(row);
             if (window.lucide) window.lucide.createIcons();
             updateProgress();
         });

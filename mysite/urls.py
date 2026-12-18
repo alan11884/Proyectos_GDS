@@ -28,6 +28,9 @@ urlpatterns = [
     # AI Assistant (analyze-survey, refine, process-audio)
     path('', include('ai_assistant.urls')),
 
+    # Native Android API (independent from existing integrations)
+    path('api/mobile/v1/', include('mobile_api.urls')),
+
     # External API for integrations
     path('api/v1/', include('external_api.urls')),
 ]

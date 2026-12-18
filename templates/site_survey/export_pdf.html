@@ -91,7 +91,14 @@
     <div class="photos-grid">
       {% for diagram in survey.diagrams.all %}
         <div class="photo-item">
-          <img src="/media/{{ diagram.path }}" alt="{{ diagram.original_name|default:'Plano o diagrama' }}">
+          {% if diagram.is_pdf %}
+            <div style="padding:28px 16px;text-align:center;border:1px solid #d8dee8;background:#f8fafc;">
+              <strong style="display:block;color:#c62828;font-size:18px;">DOCUMENTO PDF ADJUNTO</strong>
+              <span>{{ diagram.original_name|default:'Plano o diagrama.pdf' }}</span>
+            </div>
+          {% else %}
+            <img src="/media/{{ diagram.path }}" alt="{{ diagram.original_name|default:'Plano o diagrama' }}">
+          {% endif %}
           <div class="photo-caption">
             {{ diagram.get_origen_display }} · {{ diagram.descripcion|default:diagram.original_name|default:"Plano o diagrama" }}
           </div>

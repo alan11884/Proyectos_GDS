@@ -660,8 +660,23 @@ body.gds-dark-theme .report-create-shell .g-grid-3 {
   gap: 18px !important;
 }
 
+body.gds-dark-theme .report-create-shell .g-grid-2,
+body.gds-dark-theme .report-create-shell .g-grid-3 {
+  margin-bottom: 18px !important;
+}
+
+body.gds-dark-theme .report-create-shell .g-grid-2:last-child,
+body.gds-dark-theme .report-create-shell .g-grid-3:last-child {
+  margin-bottom: 0 !important;
+}
+
 body.gds-dark-theme .report-create-shell .g-field {
   margin-bottom: 18px !important;
+}
+
+body.gds-dark-theme .report-create-shell .g-grid-2 > .g-field,
+body.gds-dark-theme .report-create-shell .g-grid-3 > .g-field {
+  margin-bottom: 0 !important;
 }
 
 body.gds-dark-theme .report-create-shell .g-field label {
@@ -1163,9 +1178,23 @@ body.gds-dark-theme .g-shell:has(#formReporte) .visit-personnel-chips .visit-chi
   transform: none !important;
 }
 
+body.gds-dark-theme .g-shell:has(#formReporte) .photo-meta,
+body.gds-dark-theme .report-create-shell .photo-meta {
+  background: rgba(5, 12, 24, .82) !important;
+  border-top: 1px solid rgba(142, 197, 255, .15) !important;
+  color: #94a3b8 !important;
+}
+
+body.gds-dark-theme .g-shell:has(#formReporte) .photo-author,
+body.gds-dark-theme .report-create-shell .photo-author {
+  color: #e2e8f0 !important;
+}
+
 body.gds-dark-theme .g-shell:has(#formReporte) .photo-state-panel,
 body.gds-dark-theme .report-create-shell .photo-state-panel {
-  gap: 9px !important;
+  gap: 10px !important;
+  padding: 10px 12px 12px !important;
+  border-top: 1px solid rgba(142, 197, 255, .15) !important;
 }
 
 body.gds-dark-theme .g-shell:has(#formReporte) .photo-state-status,

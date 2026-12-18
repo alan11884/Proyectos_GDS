@@ -141,29 +141,38 @@
 
         const diagramHost = document.querySelector('[data-ss-word-diagrams]');
         if (diagramHost) {
-            const existing = Array.from(document.querySelectorAll('[data-existing-diagram]:not(.is-deleted) img'))
-                .map((img, index) => ({
-                    src: img.getAttribute('src'),
-                    caption: img.closest('[data-existing-diagram]')?.querySelector('.diagram-existing-meta strong')?.textContent?.trim()
+            const existing = Array.from(document.querySelectorAll('[data-existing-diagram]:not(.is-deleted)'))
+                .map((card, index) => ({
+                    kind: card.dataset.diagramKind || 'image',
+                    src: card.querySelector('img')?.getAttribute('src') || '',
+                    caption: card.querySelector('.diagram-existing-meta strong')?.textContent?.trim()
                         || `Plano ${index + 1}`,
                 }));
-            const selected = Array.from(document.querySelectorAll('.diagram-preview-card img'))
-                .map((img, index) => ({
-                    src: img.getAttribute('src'),
-                    caption: img.closest('.diagram-preview-card')?.querySelector('span')?.textContent?.trim()
+            const selected = Array.from(document.querySelectorAll('.diagram-preview-card'))
+                .map((card, index) => ({
+                    kind: card.dataset.diagramKind || 'image',
+                    src: card.querySelector('img')?.getAttribute('src') || '',
+                    caption: card.querySelector('span')?.textContent?.trim()
                         || `Plano nuevo ${index + 1}`,
                 }));
-            const diagrams = existing.concat(selected).filter(item => item.src).slice(0, 4);
+            const diagrams = existing.concat(selected).slice(0, 4);
 
             if (!diagrams.length) {
                 diagramHost.innerHTML = '<p class="ss-word-empty">Los planos y diagramas apareceran aqui.</p>';
             } else {
-                diagramHost.innerHTML = diagrams.map(item => `
-                    <div class="ss-word-photo">
-                        <img src="${item.src}" alt="${escapeHTML(item.caption)}">
-                        <span>${escapeHTML(item.caption)}</span>
-                    </div>
-                `).join('');
+                diagramHost.innerHTML = diagrams.map(item => item.kind === 'pdf'
+                    ? `
+                        <div class="ss-word-photo">
+                            <div class="diagram-pdf-preview"><strong>PDF</strong><small>Documento adjunto</small></div>
+                            <span>${escapeHTML(item.caption)}</span>
+                        </div>
+                    `
+                    : `
+                        <div class="ss-word-photo">
+                            <img src="${item.src}" alt="${escapeHTML(item.caption)}">
+                            <span>${escapeHTML(item.caption)}</span>
+                        </div>
+                    `).join('');
             }
         }
     };
@@ -2237,7 +2246,15 @@
 
             input.addEventListener('change', () => {
                 preview.innerHTML = '';
-                const files = Array.from(input.files || []).filter(file => file.type.startsWith('image/'));
+                const selectedFiles = Array.from(input.files || []);
+                const files = selectedFiles.filter(file => (
+                    file.type.startsWith('image/')
+                    || file.type === 'application/pdf'
+                    || file.name.toLowerCase().endsWith('.pdf')
+                ));
+                if (files.length !== selectedFiles.length) {
+                    alert('Solo se permiten imágenes y documentos PDF en planos y diagramas.');
+                }
                 if (!files.length) {
                     preview.innerHTML = `<div class="diagram-empty">${escapeHTML(empty)}</div>`;
                     updateWordPreview();
@@ -2245,13 +2262,25 @@
                 }
 
                 files.forEach(file => {
-                    const url = URL.createObjectURL(file);
                     const card = document.createElement('div');
                     card.className = 'diagram-preview-card';
-                    card.innerHTML = `
-                        <img src="${url}" alt="${escapeHTML(file.name)}">
-                        <span>${escapeHTML(file.name)}</span>
-                    `;
+                    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+                    card.dataset.diagramKind = isPdf ? 'pdf' : 'image';
+                    if (isPdf) {
+                        card.innerHTML = `
+                            <div class="diagram-pdf-preview">
+                                <strong>PDF</strong>
+                                <small>Documento seleccionado</small>
+                            </div>
+                            <span>${escapeHTML(file.name)}</span>
+                        `;
+                    } else {
+                        const url = URL.createObjectURL(file);
+                        card.innerHTML = `
+                            <img src="${url}" alt="${escapeHTML(file.name)}">
+                            <span>${escapeHTML(file.name)}</span>
+                        `;
+                    }
                     preview.appendChild(card);
                 });
                 updateWordPreview();

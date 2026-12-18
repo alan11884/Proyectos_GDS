@@ -2409,6 +2409,17 @@ body:not(.gds-dark-theme) .diagram-existing-card {
   box-shadow: 0 2px 8px rgba(16, 32, 51, 0.04) !important;
 }
 
+body.gds-light-theme .diagram-pdf-preview,
+body:not(.gds-dark-theme) .diagram-pdf-preview {
+  background: #fff5f5;
+  color: #b42318;
+}
+
+body.gds-light-theme .diagram-pdf-preview small,
+body:not(.gds-dark-theme) .diagram-pdf-preview small {
+  color: #667085;
+}
+
 body.gds-light-theme .diagram-existing-meta,
 body:not(.gds-dark-theme) .diagram-existing-meta {
   background: #ffffff !important;

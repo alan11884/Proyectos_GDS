@@ -6,10 +6,11 @@ from django.http import JsonResponse
 from django.utils.dateparse import parse_date, parse_datetime
 from django.views.decorators.http import require_GET
 
-from dashboard.models import Cotizacion, Report, SiteSurvey
+from dashboard.models import Cotizacion, Report, ReporteVisita, SiteSurvey
 from .auth import require_api_token
 from .serializers import (
     quote_site_survey_summary,
+    pending_service_visit_summary,
     report_location,
     report_summary,
     site_survey_entrada_payload,
@@ -107,6 +108,59 @@ def _reports_queryset(request):
     updated_after = _parse_updated_after(request.GET.get('updated_after'))
     if updated_after:
         qs = qs.filter(updated_at__gte=updated_after)
+
+    return qs
+
+
+def _pending_service_visits_queryset(request):
+    qs = (
+        ReporteVisita.objects
+        .select_related('reporte__vehicle', 'conductor')
+        .filter(
+            reporte__status__in=(Report.STATUS_ASIGNADO, Report.STATUS_EN_PROGRESO),
+            estado_documentacion__in=(
+                ReporteVisita.ESTADO_PENDIENTE,
+                ReporteVisita.ESTADO_EN_PROGRESO,
+            ),
+        )
+        .order_by('fecha', 'hora_inicio', 'id')
+    )
+
+    driver_id = request.GET.get('driver_id')
+    if driver_id:
+        try:
+            qs = qs.filter(conductor_id=int(driver_id))
+        except (TypeError, ValueError):
+            raise ValidationError('driver_id debe ser un identificador numerico.')
+
+    status = request.GET.get('status')
+    if status:
+        statuses = [item.strip() for item in status.split(',') if item.strip()]
+        valid_statuses = {
+            ReporteVisita.ESTADO_PENDIENTE,
+            ReporteVisita.ESTADO_EN_PROGRESO,
+        }
+        if not statuses or any(item not in valid_statuses for item in statuses):
+            raise ValidationError('status solo admite pendiente o en_progreso.')
+        qs = qs.filter(estado_documentacion__in=statuses)
+
+    scheduled_from = request.GET.get('scheduled_from')
+    if scheduled_from:
+        parsed_from = parse_date(scheduled_from)
+        if not parsed_from:
+            raise ValidationError('scheduled_from debe tener formato YYYY-MM-DD.')
+        qs = qs.filter(fecha__gte=parsed_from)
+
+    scheduled_to = request.GET.get('scheduled_to')
+    if scheduled_to:
+        parsed_to = parse_date(scheduled_to)
+        if not parsed_to:
+            raise ValidationError('scheduled_to debe tener formato YYYY-MM-DD.')
+        qs = qs.filter(fecha__lte=parsed_to)
+
+    updated_after = _parse_updated_after(request.GET.get('updated_after'))
+    if updated_after:
+        qs = qs.filter(Q(updated_at__gte=updated_after) | Q(reporte__updated_at__gte=updated_after))
 
     return qs
 
@@ -232,6 +286,19 @@ def quote_site_survey_entrada_detail(request, pk):
 def reports_list(request):
     try:
         return JsonResponse(_paginate(request, _reports_queryset(request), report_summary))
+    except ValidationError as exc:
+        return JsonResponse({'success': False, 'error': 'invalid_filter', 'message': str(exc)}, status=400)
+
+
+@require_GET
+@require_api_token
+def pending_services_list(request):
+    try:
+        return JsonResponse(_paginate(
+            request,
+            _pending_service_visits_queryset(request),
+            pending_service_visit_summary,
+        ))
     except ValidationError as exc:
         return JsonResponse({'success': False, 'error': 'invalid_filter', 'message': str(exc)}, status=400)
 

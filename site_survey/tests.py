@@ -1,8 +1,17 @@
+import tempfile
+import os
+from io import BytesIO
+from zipfile import ZipFile
+
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
+from django.test.utils import override_settings
 from django.urls import reverse
 
 from accounts.models import CustomUser
-from dashboard.models import SiteSurvey
+from PIL import Image
+
+from dashboard.models import SiteSurvey, SiteSurveyDiagram, SiteSurveyPhoto
 
 
 class SiteSurveyPermissionTests(TestCase):
@@ -105,3 +114,77 @@ class SiteSurveyPermissionTests(TestCase):
         self.assertIn('asignó', notif.title)
         self.assertEqual(notif.actor, self.admin)
         self.assertEqual(notif.target_id, self.survey.id)
+
+    def test_pdf_diagram_can_be_uploaded_viewed_and_exported(self):
+        self.client.login(email=self.admin.email, password='password123')
+        pdf = SimpleUploadedFile(
+            'plano-instalacion.pdf',
+            b'%PDF-1.4\n% test diagram\n',
+            content_type='application/pdf',
+        )
+
+        with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            response = self.client.post(reverse('site_survey.update', args=[self.survey.id]), {
+                'titulo_proyecto': self.survey.titulo_proyecto,
+                'cliente_nombre': self.survey.cliente_nombre,
+                'proyectista': self.proyectista.name,
+                'tecnico_nombre': self.tecnico.name,
+                'diagramas_gds': pdf,
+            })
+            self.assertEqual(response.status_code, 302)
+
+            diagram = SiteSurveyDiagram.objects.get(site_survey=self.survey)
+            self.assertTrue(diagram.is_pdf)
+            self.assertEqual(diagram.original_name, 'plano-instalacion.pdf')
+
+            word_response = self.client.get(reverse('site_survey.export.word', args=[self.survey.id]))
+            self.assertEqual(word_response.status_code, 200)
+            self.assertEqual(
+                word_response['Content-Type'],
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            )
+
+    def test_site_survey_word_normalizes_evidence_to_uniform_grid(self):
+        self.client.login(email=self.proyectista.email, password='password123')
+        with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            evidence_dir = os.path.join(media_root, 'site-surveys', 'photos')
+            os.makedirs(evidence_dir, exist_ok=True)
+            Image.new('RGB', (1500, 500), '#2563eb').save(
+                os.path.join(evidence_dir, 'horizontal.jpg'), format='JPEG'
+            )
+            Image.new('RGB', (450, 1300), '#16a34a').save(
+                os.path.join(evidence_dir, 'vertical.webp'), format='WEBP'
+            )
+            SiteSurveyPhoto.objects.create(
+                site_survey=self.survey,
+                user=self.proyectista,
+                path='site-surveys/photos/horizontal.jpg',
+                descripcion='Primera evidencia',
+            )
+            SiteSurveyPhoto.objects.create(
+                site_survey=self.survey,
+                user=self.tecnico,
+                path='/media/site-surveys/photos/vertical.webp',
+                descripcion='Segunda evidencia',
+            )
+
+            response = self.client.get(reverse('site_survey.export.word', args=[self.survey.id]))
+            self.assertEqual(response.status_code, 200)
+            with ZipFile(BytesIO(response.content)) as word_file:
+                normalized_sizes = []
+                for name in word_file.namelist():
+                    if not name.startswith('word/media/'):
+                        continue
+                    try:
+                        with Image.open(BytesIO(word_file.read(name))) as image:
+                            if image.size == (1200, 800):
+                                normalized_sizes.append(image.size)
+                    except Exception:
+                        continue
+                self.assertGreaterEqual(len(normalized_sizes), 2)
+                document_xml = word_file.read('word/document.xml')
+                self.assertIn(b'FOTO 1', document_xml)
+                self.assertIn(b'FOTO 2', document_xml)
+
+
+

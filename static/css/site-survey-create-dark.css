@@ -2258,6 +2258,29 @@ body.gds-dark-theme.role-proyectista-no-nav .g-shell:has(#formSiteSurvey) .g-sub
   background: #fff;
 }
 
+.diagram-pdf-preview {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  display: grid;
+  place-content: center;
+  gap: 7px;
+  text-align: center;
+  text-decoration: none;
+  background: rgba(127, 29, 29, .22);
+  color: #fecaca;
+}
+
+.diagram-pdf-preview strong {
+  font-size: 22px;
+  letter-spacing: 0;
+}
+
+.diagram-pdf-preview small {
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+}
+
 .diagram-preview-card span,
 .diagram-existing-meta {
   display: block;

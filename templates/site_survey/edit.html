@@ -49,13 +49,17 @@
       color: #ffffff;
     }
     .photo-badge {
-      position: absolute; bottom: 48px; left: 8px;
+      position: absolute; top: 8px; left: 8px; bottom: auto;
       background: rgba(255,255,255,0.92);
       color: #202124; font-size: 10px; font-weight: 600;
       padding: 3px 8px; border-radius: 50px;
       border: 1px solid #dadce0;
       display: flex; align-items: center; gap: 4px;
       box-shadow: 0 1px 3px rgba(0,0,0,0.1); z-index: 5;
+      max-width: calc(100% - 54px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     /* Audit timeline */
@@ -1026,9 +1030,12 @@
       color: #1e293b !important;
     }
   </style>
-<link rel="stylesheet" href="{% static 'css/site-survey-create-dark.css' %}?v=20260826-diagrams1">
+<link rel="stylesheet" href="{% static 'css/site-survey-create-dark.css' %}?v=20261209-pdf-diagrams1">
 <link rel="stylesheet" href="{% static 'css/site-survey-edit-dark.css' %}?v=20260821-edit-mobile1">
-<link rel="stylesheet" href="{% static 'css/site-survey-edit-mobile.css' %}?v=20260821-edit-mobile1">
+{% endblock %}
+
+{% block extra_styles %}
+<link rel="stylesheet" href="{% static 'css/site-survey-edit-mobile.css' %}?v=20261218-edit-mobile2">
 {% endblock %}
 
 {% block header_title %}Edición Survey{% endblock %}
@@ -1256,6 +1263,44 @@
         transform: translateY(-1px);
       }
       .ss-create-variant-btn svg { flex-shrink: 0; }
+
+      body.gds-dark-theme .ss-options-bar {
+        background: linear-gradient(180deg, rgba(18, 30, 49, .96), rgba(9, 17, 31, .98));
+        border-color: rgba(142, 197, 255, .22);
+        box-shadow: 0 16px 38px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .04);
+      }
+      body.gds-dark-theme .ss-options-label {
+        color: #9fb2cc;
+      }
+      body.gds-dark-theme .ss-options-label svg {
+        color: #60a5fa;
+      }
+      body.gds-dark-theme .ss-option-tab.is-inactive {
+        background: rgba(12, 27, 47, .76);
+        color: #dcecff;
+        border-color: rgba(142, 197, 255, .22);
+      }
+      body.gds-dark-theme .ss-option-tab.is-inactive:hover {
+        background: rgba(23, 47, 82, .85);
+        border-color: rgba(142, 197, 255, .40);
+      }
+      body.gds-dark-theme .ss-option-tab.is-inactive .ss-option-tab-letter {
+        background: rgba(47, 140, 255, .24);
+        color: #93c5fd;
+      }
+      body.gds-dark-theme .ss-option-tab.is-inactive .ss-option-tab-status {
+        background: rgba(255, 255, 255, .08);
+        color: #9fb2cc;
+      }
+      body.gds-dark-theme .ss-create-variant-btn {
+        color: #93c5fd;
+        background: rgba(47, 140, 255, .12);
+        border-color: rgba(96, 165, 250, .40);
+      }
+      body.gds-dark-theme .ss-create-variant-btn:hover {
+        background: rgba(47, 140, 255, .24);
+        border-color: #60a5fa;
+      }
     </style>
 
     <div class="ss-options-bar animate-in" role="navigation" aria-label="Opciones de solución del levantamiento">
@@ -1285,6 +1330,19 @@
         </a>
       {% endif %}
     </div>
+
+    <nav class="ss-mobile-section-nav" aria-label="Secciones del Site Survey">
+      <a href="#sec-ss-cliente"><i data-lucide="building-2"></i><span>Cliente</span></a>
+      <a href="#sec-ss-tiempo"><i data-lucide="clock-3"></i><span>Horario</span></a>
+      <a href="#sec-ai-assistant"><i data-lucide="sparkles"></i><span>Asistente</span></a>
+      <a href="#sec-ss-gps"><i data-lucide="map-pin"></i><span>Ubicación</span></a>
+      <a href="#sec-ss-proyectista"><i data-lucide="users"></i><span>Personal</span></a>
+      <a href="#sec-ss-desc"><i data-lucide="file-text"></i><span>Descripción</span></a>
+      <a href="#sec-ss-diagramas"><i data-lucide="map"></i><span>Planos</span></a>
+      <a href="#sec-ss-fotos"><i data-lucide="images"></i><span>Evidencia</span></a>
+      <a href="#sec-ss-mats"><i data-lucide="package-search"></i><span>Materiales</span></a>
+      <a href="#sec-ss-elab"><i data-lucide="pen-line"></i><span>Cierre</span></a>
+    </nav>
 
     {# Loading indicator #}
     <div id="aiLoadingIndicator">
@@ -1949,8 +2007,15 @@
             {% if survey.diagrams.all %}
               <div class="diagram-existing-grid">
                 {% for diagram in survey.diagrams.all %}
-                  <div class="diagram-existing-card" id="diagram-{{ diagram.id }}" data-existing-diagram>
-                    <img src="/media/{{ diagram.path }}" alt="{{ diagram.original_name|default:'Plano o diagrama' }}">
+                  <div class="diagram-existing-card" id="diagram-{{ diagram.id }}" data-existing-diagram data-diagram-kind="{% if diagram.is_pdf %}pdf{% else %}image{% endif %}">
+                    {% if diagram.is_pdf %}
+                      <a class="diagram-pdf-preview" href="/media/{{ diagram.path }}" target="_blank" rel="noopener" aria-label="Abrir {{ diagram.original_name|default:'documento PDF' }}">
+                        <strong>PDF</strong>
+                        <small>Abrir documento</small>
+                      </a>
+                    {% else %}
+                      <img src="/media/{{ diagram.path }}" alt="{{ diagram.original_name|default:'Plano o diagrama' }}">
+                    {% endif %}
                     <button type="button" class="diagram-delete-btn" onclick="markDiagramForDelete({{ diagram.id }})" title="Eliminar diagrama">
                       <i data-lucide="trash-2" style="width:14px;height:14px;"></i>
                     </button>
@@ -1969,10 +2034,10 @@
                     <div class="diagram-upload-icon"><i data-lucide="building-2"></i></div>
                     <div>
                       <strong>GDS</strong>
-                      <span>Planos, croquis o diagramas generados por el equipo interno.</span>
+                      <span>Imágenes o PDF generados por el equipo interno.</span>
                     </div>
                   </div>
-                  <input id="diagramGdsInput" type="file" name="diagramas_gds" accept="image/*" multiple hidden>
+                  <input id="diagramGdsInput" type="file" name="diagramas_gds" accept="image/*,application/pdf,.pdf" multiple hidden>
                   <button type="button" class="diagram-upload-btn" data-diagram-trigger="diagramGdsInput">
                     <i data-lucide="upload-cloud" style="width:15px;height:15px;"></i>
                     Agregar planos GDS
@@ -1987,10 +2052,10 @@
                     <div class="diagram-upload-icon"><i data-lucide="landmark"></i></div>
                     <div>
                       <strong>Cliente</strong>
-                      <span>Planos, diagramas o referencias proporcionadas por el cliente.</span>
+                      <span>Imágenes o PDF proporcionados por el cliente.</span>
                     </div>
                   </div>
-                  <input id="diagramClienteInput" type="file" name="diagramas_cliente" accept="image/*" multiple hidden>
+                  <input id="diagramClienteInput" type="file" name="diagramas_cliente" accept="image/*,application/pdf,.pdf" multiple hidden>
                   <button type="button" class="diagram-upload-btn" data-diagram-trigger="diagramClienteInput">
                     <i data-lucide="upload-cloud" style="width:15px;height:15px;"></i>
                     Agregar planos cliente
@@ -2287,7 +2352,7 @@
   window.AI_AUDIO_URL   = '{% url "ai.process_audio" %}';
   window.CSRF_TOKEN     = '{{ csrf_token }}';
 </script>
-<script src="{% static 'js/site-survey-create.js' %}?v=20261001-mapfix1"></script>
+<script src="{% static 'js/site-survey-create.js' %}?v=20261209-pdf-diagrams1"></script>
   <script>
     window.openAdminModal = function(id) {
         const m = document.getElementById(id);

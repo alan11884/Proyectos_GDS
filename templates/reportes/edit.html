@@ -242,8 +242,10 @@
 }
 
 /* ── Grids ──────────────────────────────────────────────── */
-.g-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
-.g-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.g-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-bottom: 20px; }
+.g-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 20px; }
+.g-grid-2:last-child, .g-grid-3:last-child { margin-bottom: 0; }
+.g-grid-2 > .g-field, .g-grid-3 > .g-field { margin-bottom: 0; }
 
 /* ── AI Actions ─────────────────────────────────────────── */
 .g-field-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
@@ -357,6 +359,29 @@
 }
 .g-photo-card:hover { transform: translateY(-2px); border-color: var(--g-primary); box-shadow: 0 4px 12px rgba(26,115,232,.15); }
 .g-photo-card img { width: 100%; height: 120px; object-fit: cover; display: block; }
+.g-photo-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px 4px;
+  font-size: 11px;
+  color: var(--g-text-sub);
+  background: #fafbfc;
+  border-top: 1px solid #f1f3f4;
+}
+.g-photo-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  color: var(--g-text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.g-photo-time { font-size: 10px; color: var(--g-text-sub); white-space: nowrap; flex-shrink: 0; }
 .g-photo-card .g-photo-desc { padding: 8px; border-top: 1px solid #f1f3f4; }
 .g-photo-del {
   position: absolute; top: 6px; right: 6px;
@@ -840,6 +865,11 @@ body:not(.gds-dark-theme) .time-stamp-btn.is-marked .time-stamp-copy small {
   .g-grid-3 {
     grid-template-columns: 1fr !important;
     gap: 10px;
+    margin-bottom: 14px;
+  }
+  .g-grid-2:last-child,
+  .g-grid-3:last-child {
+    margin-bottom: 0;
   }
   .g-visit-time-row {
     grid-template-columns: 1fr !important;
@@ -1122,9 +1152,24 @@ body:not(.gds-dark-theme) .time-stamp-btn.is-marked .time-stamp-copy small {
     gap: 12px;
   }
 
+  #formReporte .g-grid-2,
+  #formReporte .g-grid-3 {
+    margin-bottom: 14px;
+  }
+
+  #formReporte .g-grid-2:last-child,
+  #formReporte .g-grid-3:last-child {
+    margin-bottom: 0;
+  }
+
   #formReporte .g-field {
     min-width: 0;
     margin-bottom: 14px;
+  }
+
+  #formReporte .g-grid-2 > .g-field,
+  #formReporte .g-grid-3 > .g-field {
+    margin-bottom: 0;
   }
 
   #formReporte .g-input,
@@ -1447,6 +1492,15 @@ body:not(.gds-dark-theme) .time-stamp-btn.is-marked .time-stamp-copy small {
         <div class="g-day-head">
           <i data-lucide="calendar" style="width:15px;height:15px;color:#5f6368;"></i>
           <span class="g-day-label"><span class="visita-num">Día {{ forloop.counter }} de visita</span></span>
+          {% if visita.resumen_diario %}
+            <span class="g-chip" style="margin-left:auto;background:rgba(16,185,129,.12);color:#059669;border:1px solid rgba(16,185,129,.28);">Finalizada</span>
+            <a href="{% url 'reportes.visit.export_pdf' report.id visita.id %}" target="_blank" class="g-chip" style="text-decoration:none;color:#dc2626;border:1px solid rgba(220,38,38,.22);">PDF del día</a>
+            <a href="{% url 'reportes.visit.export_word' report.id visita.id %}" class="g-chip" style="text-decoration:none;color:#2563eb;border:1px solid rgba(37,99,235,.22);">Word del día</a>
+          {% elif visita.estado_documentacion == 'en_progreso' %}
+            <span class="g-chip" style="margin-left:auto;background:rgba(37,99,235,.12);color:#2563eb;border:1px solid rgba(37,99,235,.25);">Jornada en curso</span>
+          {% else %}
+            <span class="g-chip g-chip-opt" style="margin-left:auto;">Pendiente</span>
+          {% endif %}
           {% if user.role == 'admin' and not forloop.first %}
           <button type="button" class="g-remove-day-btn" onclick="this.closest('.g-day-row').remove()">
             <i data-lucide="x" style="width:14px;"></i>
@@ -1478,6 +1532,16 @@ body:not(.gds-dark-theme) .time-stamp-btn.is-marked .time-stamp-copy small {
           <input type="hidden" name="visita_personal" class="visit-personnel-input" value="{{ visita.personal|default:'' }}">
         </div>
         <div class="g-field" style="margin:14px 0 0;">
+          <label>Conductor de esta visita <span class="g-chip g-chip-opt" style="margin-left:6px;">Opcional</span></label>
+          <select name="visita_conductor_id" class="g-input visit-driver-select" data-selected="{{ visita.conductor_id|default:'' }}">
+            <option value="">Sin conductor asignado</option>
+            {% for conductor in conductores %}
+              <option value="{{ conductor.id }}" {% if visita.conductor_id == conductor.id %}selected{% endif %}>{{ conductor.name }} · {{ conductor.get_role_display }}</option>
+            {% endfor %}
+          </select>
+          <p class="g-helper">Se agrega también al personal de la visita y se identifica ante Parque Vehicular.</p>
+        </div>
+        <div class="g-field" style="margin:14px 0 0;">
           <label>Colaboradores externos de esta visita</label>
           <textarea name="visita_colaboradores_externos" class="g-textarea" style="min-height:80px;" placeholder="Nombre, empresa, contacto o función de apoyo">{{ visita.colaboradores_externos|default:'' }}</textarea>
           <p class="g-helper">Registro informativo. No crea usuarios ni concede acceso al sistema.</p>
@@ -1505,6 +1569,12 @@ body:not(.gds-dark-theme) .time-stamp-btn.is-marked .time-stamp-copy small {
             <small style="display:block;color:var(--g-text-sub);font-weight:700;">Personal</small>
             <strong style="color:var(--g-text);">{{ visita.personal|default:'Sin especificar' }}</strong>
           </div>
+          {% if visita.conductor %}
+          <div style="padding:11px;border:1px solid var(--g-border);border-radius:10px;background:var(--g-surface);">
+            <small style="display:block;color:var(--g-text-sub);font-weight:700;">Conductor</small>
+            <strong style="color:var(--g-text);">{{ visita.conductor.name }}</strong>
+          </div>
+          {% endif %}
           {% if visita.colaboradores_externos %}
           <div style="padding:11px;border:1px solid var(--g-border);border-radius:10px;background:var(--g-surface);">
             <small style="display:block;color:var(--g-text-sub);font-weight:700;">Colaboradores externos</small>
@@ -1512,7 +1582,7 @@ body:not(.gds-dark-theme) .time-stamp-btn.is-marked .time-stamp-copy small {
           </div>
           {% endif %}
         </div>
-        {% if user.role == 'tecnico' or user.role == 'tecnicos' %}
+        {% if not visita.resumen_diario and user.role == 'tecnico' or not visita.resumen_diario and user.role == 'tecnicos' %}
         <input type="hidden" name="visita_fecha_real" value="{% if visita.fecha_real %}{{ visita.fecha_real|date:'Y-m-d' }}{% endif %}">
         <div class="g-grid-2">
           <div class="g-field" style="margin-bottom:0">
@@ -1589,6 +1659,16 @@ body:not(.gds-dark-theme) .time-stamp-btn.is-marked .time-stamp-copy small {
           </button>
           <div class="chips visit-personnel-chips" style="margin-top:8px;"></div>
           <input type="hidden" name="visita_personal" class="visit-personnel-input">
+        </div>
+        <div class="g-field" style="margin:14px 0 0;">
+          <label>Conductor de esta visita <span class="g-chip g-chip-opt" style="margin-left:6px;">Opcional</span></label>
+          <select name="visita_conductor_id" class="g-input visit-driver-select">
+            <option value="">Sin conductor asignado</option>
+            {% for conductor in conductores %}
+              <option value="{{ conductor.id }}">{{ conductor.name }} · {{ conductor.get_role_display }}</option>
+            {% endfor %}
+          </select>
+          <p class="g-helper">Se agrega también al personal de la visita y se identifica ante Parque Vehicular.</p>
         </div>
         <div class="g-field" style="margin:14px 0 0;">
           <label>Colaboradores externos de esta visita</label>
@@ -1895,9 +1975,18 @@ body:not(.gds-dark-theme) .time-stamp-btn.is-marked .time-stamp-copy small {
                 <div class="g-photo-card" id="existing-photo-{{ photo.id }}" data-photo-id="{{ photo.id }}">
                   <div style="position:relative;">
                     <img src="/media/{{ photo.path }}" alt="Foto evidencia">
+                    {% if user.role == 'admin' or photo.user_id == user.id %}
                     <button type="button" class="g-photo-del" onclick="eliminarFotoEnVivo({{ photo.id }})" title="Eliminar foto">
                       <i data-lucide="trash-2" style="width:12px;height:12px;"></i>
                     </button>
+                    {% endif %}
+                  </div>
+                  <div class="g-photo-meta">
+                    <span class="g-photo-author" title="Subida por {% if photo.user %}{{ photo.user.name|default:photo.user.username }}{% else %}Sin autor{% endif %}">
+                      <i data-lucide="user" style="width:11px;height:11px;flex-shrink:0;"></i>
+                      {% if photo.user %}{{ photo.user.name|default:photo.user.username }}{% else %}Sin autor{% endif %}
+                    </span>
+                    <span class="g-photo-time">{{ photo.created_at|date:"d/m H:i" }}</span>
                   </div>
                   <div class="g-photo-desc">
                     <input type="text" name="existing_foto_descripcion[{{ photo.id }}]" class="g-input live-photo-caption-input" data-photo-id="{{ photo.id }}" style="font-size:11px;padding:5px 8px;" value="{{ photo.descripcion|default:'' }}" placeholder="Descripción...">
@@ -1927,16 +2016,19 @@ body:not(.gds-dark-theme) .time-stamp-btn.is-marked .time-stamp-copy small {
             <span class="g-chip g-chip-opt">Opcional</span>
           </div>
           <div class="g-sec-body">
-            <div class="g-grid-2">
-              <div class="g-field">
-                <label>Forma de Pago</label>
-                <select name="forma_pago" class="g-select">
-                  <option value="Credito" {% if report.forma_pago == 'Credito' %}selected{% endif %}>Crédito</option>
-                  <option value="Contado" {% if report.forma_pago == 'Contado' %}selected{% endif %}>Contado</option>
-                  <option value="Cheque" {% if report.forma_pago == 'Cheque' %}selected{% endif %}>Cheque</option>
-                </select>
+            {% if user.role == 'admin' or user.role == 'admin_ventas' or user.role == 'cotizadores' %}
+              <div class="g-grid-2">
+                <div class="g-field">
+                  <label>Forma de Pago</label>
+                  <select name="forma_pago" class="g-select">
+                    <option value="Credito" {% if report.forma_pago == 'Credito' %}selected{% endif %}>Crédito</option>
+                    <option value="Contado" {% if report.forma_pago == 'Contado' %}selected{% endif %}>Contado</option>
+                    <option value="Cheque" {% if report.forma_pago == 'Cheque' %}selected{% endif %}>Cheque</option>
+                    <option value="Transferencia" {% if report.forma_pago == 'Transferencia' %}selected{% endif %}>Transferencia</option>
+                  </select>
+                </div>
               </div>
-            </div>
+            {% endif %}
             <div class="g-grid-2">
               <div class="g-field">
                 <label>Validado por</label>
@@ -2120,6 +2212,16 @@ window.GDS_OFFLINE_CONFIG = {
 <script>
 window.IS_LIVE_EDIT_MODE = true;
 window.IS_REPORT_LOCKED = {% if is_locked %}true{% else %}false{% endif %};
+window.CURRENT_USER_NAME = "{{ user.name|default:user.username|escapejs }}";
+
+function escapePhotoHtml(value) {
+    return String(value || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
 
 document.querySelectorAll('.btn-preset-deadline').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -2184,99 +2286,145 @@ async function processAndUploadLivePhotos(inputEl) {
     const emptyHelp = document.getElementById('emptyPhotosHelp');
     const container = document.getElementById('existingPhotosContainer');
     const countEl = document.getElementById('totalPhotosCount');
+    const BATCH_SIZE = 5;
+    const totalFiles = files.length;
+    const totalBatches = Math.ceil(totalFiles / BATCH_SIZE);
+    let processedCount = 0;
+    let uploadedCount = 0;
+    let queuedCount = 0;
 
     if (statusBox) statusBox.style.display = 'flex';
-    if (statusText) statusText.textContent = `Comprimiendo ${files.length > 1 ? files.length + ' fotos' : 'foto'}...`;
 
     try {
-        const compressedList = [];
-        for (let f of files) {
-            const comp = typeof window.compressImage === 'function' ? await window.compressImage(f) : f;
-            compressedList.push(comp);
-        }
+        for (let batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
+            const batchFiles = files.slice(batchIndex * BATCH_SIZE, (batchIndex + 1) * BATCH_SIZE);
+            const batchLabel = totalBatches > 1 ? `Lote ${batchIndex + 1}/${totalBatches}: ` : '';
+            if (statusText) {
+                statusText.textContent = `${batchLabel}comprimiendo ${batchFiles.length > 1 ? batchFiles.length + ' fotos' : 'foto'} (${processedCount + 1}-${processedCount + batchFiles.length} de ${totalFiles})...`;
+            }
 
-        if (statusText) statusText.textContent = `Transmitiendo evidencia en vivo a supervisión...`;
+            const compressedList = [];
+            for (const f of batchFiles) {
+                const comp = typeof window.compressImage === 'function' ? await window.compressImage(f) : f;
+                compressedList.push(comp);
+            }
+            processedCount += batchFiles.length;
 
-        let data;
-        if (window.GDSOffline) {
-            const upload = await window.GDSOffline.uploadPhotos(
-                "{% url 'reportes.live_upload_photo' report.id %}",
-                compressedList
-            );
-            if (upload.queued) {
-                if (statusText) statusText.textContent = 'Foto guardada en el dispositivo · pendiente de sincronizar';
-                if (statusBox) setTimeout(() => { statusBox.style.display = 'none'; }, 4500);
-                compressedList.forEach((file, index) => {
+            if (statusText) {
+                statusText.textContent = `${batchLabel}transmitiendo evidencia en vivo (${processedCount}/${totalFiles})...`;
+            }
+
+            let data;
+            if (window.GDSOffline) {
+                const upload = await window.GDSOffline.uploadPhotos(
+                    "{% url 'reportes.live_upload_photo' report.id %}",
+                    compressedList
+                );
+                if (upload.queued) {
+                    queuedCount += compressedList.length;
+                    if (emptyHelp) emptyHelp.remove();
+                    compressedList.forEach(file => {
+                        const card = document.createElement('div');
+                        card.className = 'g-photo-card animate-in';
+                        card.dataset.offlineEventId = upload.event_id;
+                        card.innerHTML = `
+                          <div style="position:relative;">
+                            <img src="${URL.createObjectURL(file)}" alt="Evidencia pendiente">
+                            <span style="position:absolute;top:4px;left:4px;background:#f59e0b;color:#fff;font-size:9px;font-weight:700;padding:2px 6px;border-radius:4px;">PENDIENTE</span>
+                          </div>
+                          <div class="g-photo-meta">
+                            <span class="g-photo-author" title="Subida por ${escapePhotoHtml(window.CURRENT_USER_NAME)}">
+                              <i data-lucide="user" style="width:11px;height:11px;flex-shrink:0;"></i>
+                              ${escapePhotoHtml(window.CURRENT_USER_NAME)}
+                            </span>
+                            <span class="g-photo-time">Pendiente</span>
+                          </div>
+                          <div class="g-photo-desc"><small>Se enviará al recuperar conexión.</small></div>`;
+                        container.appendChild(card);
+                    });
+                    if (window.lucide) lucide.createIcons();
+                    continue;
+                }
+                data = upload.data;
+            } else {
+                const fd = new FormData();
+                compressedList.forEach(file => fd.append('fotos', file, file.name || 'evidencia.jpg'));
+                const res = await fetch("{% url 'reportes.live_upload_photo' report.id %}", {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRFToken': window.CSRF_TOKEN,
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: fd
+                });
+                data = await res.json();
+            }
+
+            if (data && data.success && data.photos && data.photos.length > 0) {
+                if (emptyHelp) emptyHelp.remove();
+                uploadedCount += data.photos.length;
+
+                data.photos.forEach(photo => {
                     const card = document.createElement('div');
                     card.className = 'g-photo-card animate-in';
-                    card.dataset.offlineEventId = upload.event_id;
+                    card.id = `existing-photo-${photo.id}`;
+                    card.dataset.photoId = photo.id;
+                    const authorName = escapePhotoHtml(photo.uploaded_by || window.CURRENT_USER_NAME || 'Usuario');
+                    const deleteBtnHtml = photo.can_delete === false
+                        ? ''
+                        : `<button type="button" class="g-photo-del" onclick="eliminarFotoEnVivo(${photo.id})" title="Eliminar foto">
+                             <i data-lucide="trash-2" style="width:12px;height:12px;"></i>
+                           </button>`;
                     card.innerHTML = `
-                      <div style="position:relative;">
-                        <img src="${URL.createObjectURL(file)}" alt="Evidencia pendiente">
-                        <span style="position:absolute;top:4px;left:4px;background:#f59e0b;color:#fff;font-size:9px;font-weight:700;padding:2px 6px;border-radius:4px;">PENDIENTE</span>
-                      </div>
-                      <div class="g-photo-desc"><small>Se enviará al recuperar conexión.</small></div>`;
+                        <div style="position:relative;">
+                            <img src="${escapePhotoHtml(photo.url)}" alt="Foto evidencia">
+                            <span style="position:absolute;top:4px;left:4px;background:#10b981;color:#fff;font-size:9px;font-weight:700;padding:2px 6px;border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,0.3);">EN VIVO ✓</span>
+                            ${deleteBtnHtml}
+                        </div>
+                        <div class="g-photo-meta">
+                            <span class="g-photo-author" title="Subida por ${authorName}">
+                                <i data-lucide="user" style="width:11px;height:11px;flex-shrink:0;"></i>
+                                ${authorName}
+                            </span>
+                            <span class="g-photo-time">${escapePhotoHtml((photo.created_at || '').slice(0, 5))}</span>
+                        </div>
+                        <div class="g-photo-desc">
+                            <input type="text" name="existing_foto_descripcion[${photo.id}]" class="g-input live-photo-caption-input" data-photo-id="${photo.id}" style="font-size:11px;padding:5px 8px;" value="${escapePhotoHtml(photo.descripcion || '')}" placeholder="Descripción...">
+                        </div>
+                    `;
                     container.appendChild(card);
                 });
-                if (emptyHelp) emptyHelp.remove();
-                return;
+
+                if (countEl) countEl.textContent = data.photos_count;
+                if (window.lucide) lucide.createIcons();
+            } else {
+                alert((data && data.error) || 'Error al transmitir la fotografía en vivo');
+                break;
             }
-            data = upload.data;
-        } else {
-            const fd = new FormData();
-            compressedList.forEach(file => fd.append('fotos', file, file.name || 'evidencia.jpg'));
-            const res = await fetch("{% url 'reportes.live_upload_photo' report.id %}", {
-                method: 'POST',
-                headers: {
-                    'X-CSRFToken': window.CSRF_TOKEN,
-                    'X-Requested-With': 'XMLHttpRequest'
-                },
-                body: fd
-            });
-            data = await res.json();
         }
-        if (data.success && data.photos && data.photos.length > 0) {
-            if (emptyHelp) emptyHelp.remove();
 
-            data.photos.forEach(photo => {
-                const card = document.createElement('div');
-                card.className = 'g-photo-card animate-in';
-                card.id = `existing-photo-${photo.id}`;
-                card.dataset.photoId = photo.id;
-                card.innerHTML = `
-                    <div style="position:relative;">
-                        <img src="${photo.url}" alt="Foto evidencia">
-                        <span style="position:absolute;top:4px;left:4px;background:#10b981;color:#fff;font-size:9px;font-weight:700;padding:2px 6px;border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,0.3);">EN VIVO ✓</span>
-                        <button type="button" class="g-photo-del" onclick="eliminarFotoEnVivo(${photo.id})" title="Eliminar foto">
-                            <i data-lucide="trash-2" style="width:12px;height:12px;"></i>
-                        </button>
-                    </div>
-                    <div class="g-photo-desc">
-                        <input type="text" name="existing_foto_descripcion[${photo.id}]" class="g-input live-photo-caption-input" data-photo-id="${photo.id}" style="font-size:11px;padding:5px 8px;" value="${photo.descripcion || ''}" placeholder="Descripción...">
-                    </div>
-                `;
-                container.appendChild(card);
-            });
-
-            if (countEl) countEl.textContent = data.photos_count;
-            if (statusBox) {
-                statusText.textContent = `✓ Foto subida y transmitida en vivo al supervisor`;
-                setTimeout(() => { if (statusBox) statusBox.style.display = 'none'; }, 3000);
+        if (statusBox) {
+            if (queuedCount > 0 && uploadedCount === 0) {
+                statusText.textContent = `${queuedCount} foto(s) guardada(s) en el dispositivo · pendiente de sincronizar`;
+                setTimeout(() => { if (statusBox) statusBox.style.display = 'none'; }, 4500);
+            } else if (uploadedCount > 0) {
+                statusText.textContent = `✓ ${uploadedCount} ${uploadedCount === 1 ? 'foto subida y transmitida' : 'fotos subidas y transmitidas'} en vivo al supervisor`;
+                setTimeout(() => { if (statusBox) statusBox.style.display = 'none'; }, 3500);
+            } else {
+                statusBox.style.display = 'none';
             }
-            if (window.lucide) lucide.createIcons();
+        }
 
+        if (uploadedCount > 0) {
             const badge = document.getElementById('syncStatusBadge');
             if (badge) {
                 badge.style.color = '#10b981';
                 badge.textContent = 'Foto transmitida en vivo a supervisión ✓';
             }
-        } else {
-            alert(data.error || 'Error al transmitir la fotografía en vivo');
-            if (statusBox) statusBox.style.display = 'none';
         }
     } catch(err) {
         console.error('Error subiendo foto en vivo:', err);
-        alert('Error de conexión al transmitir la foto');
+        alert(err && err.message ? err.message : 'Error de conexión al transmitir la foto');
         if (statusBox) statusBox.style.display = 'none';
     } finally {
         inputEl.value = '';
@@ -2915,8 +3063,11 @@ document.addEventListener('DOMContentLoaded', () => {
               : 'Regreso a oficina registrado a las ' + hhmm + ' ✓';
           }
           alert(queued
-            ? 'Regreso guardado en el dispositivo. El servicio se cerrará en el servidor al recuperar conexión.'
-            : 'Regreso a oficina registrado. El servicio quedó concluido y sincronizado.');
+            ? 'Regreso guardado en el dispositivo. La jornada se cerrará en el servidor al recuperar conexión.'
+            : (data.message || 'La jornada quedó concluida y sincronizada.'));
+          if (!queued && data.redirect_url) {
+            window.location.href = data.redirect_url;
+          }
         } else {
           alert(data.error || 'No se pudo finalizar el servicio.');
           btnFinish.disabled = false;

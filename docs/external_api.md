@@ -41,6 +41,7 @@ GET /api/v1/quote-site-surveys-entrada/
 GET /api/v1/quote-site-surveys-entrada/{id}/
 GET /api/v1/reportes/
 GET /api/v1/reportes/{id}/
+GET /api/v1/servicios-pendientes/
 GET /api/v1/search/?q=cliente
 GET /api/v1/external/locations/
 ```
@@ -87,6 +88,75 @@ Reportes:
 ?updated_after=2026-07-16
 ?page=1&limit=25
 ```
+
+Servicios pendientes para Parque Vehicular:
+
+```text
+?driver_id=17
+?status=pendiente,en_progreso
+?scheduled_from=2026-12-01
+?scheduled_to=2026-12-31
+?updated_after=2026-12-14T10:30:00-06:00
+?page=1&limit=25
+```
+
+Cada elemento representa una visita pendiente o en curso. El endpoint no entrega
+telefonos, contactos, notas, firmas, evidencias ni archivos. Para que `driver.id`
+tenga valor, el administrador debe seleccionar el conductor en la visita.
+
+Ejemplo sin datos personales:
+
+```json
+{
+  "success": true,
+  "pagination": {
+    "page": 1,
+    "limit": 25,
+    "total_pages": 1,
+    "total_items": 1,
+    "has_next": false,
+    "has_previous": false
+  },
+  "data": [
+    {
+      "service_id": 25,
+      "service_folio": "GDS-RT-00025",
+      "visit_id": 41,
+      "status": "pendiente",
+      "service_status": "asignado",
+      "service_type": "Servicio de ejemplo",
+      "driver": {"id": 17},
+      "schedule": {
+        "date": "2026-12-16",
+        "start_time": "08:00:00",
+        "end_time": "12:00:00"
+      },
+      "destination": {
+        "name": "Cliente de ejemplo",
+        "address": "Zona industrial, edificio 2",
+        "city": "Ciudad de ejemplo",
+        "lat": 19.432608,
+        "lng": -99.133209
+      },
+      "vehicle": {
+        "id": 4,
+        "name": "Unidad 04",
+        "plates": "ABC-000"
+      },
+      "updated_at": "2026-12-14T10:30:00-06:00"
+    }
+  ]
+}
+```
+
+Cuando ambos sistemas se ejecutan como contenedores en una red Docker compartida,
+la URL recomendada a traves del proxy de GDS es:
+
+```text
+http://gds_nginx:80/api/v1/servicios-pendientes/
+```
+
+El nombre `gds_nginx` depende del despliegue real y debe confirmarse en el servidor.
 
 Ubicaciones para mapa externo:
 

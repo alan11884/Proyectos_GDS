@@ -10,6 +10,7 @@ from django.core.files.storage import default_storage
 from django.utils.text import get_valid_filename, slugify
 from dashboard.models import Cliente, Cotizacion, GuiaTecnica, Report, SiteSurvey, SiteSurveyDiagram, SiteSurveyPhoto, SiteSurveyActivity
 from dashboard.notifications import admins_and, notify_roles, notify_users, survey_people, users_by_names, users_by_role
+from dashboard.document_images import docx_image_stream
 from dashboard.nas_backup import sync_site_survey_folder
 from accounts.models import CustomUser
 from external_api.serializers import site_survey_entrada_payload
@@ -43,6 +44,14 @@ def _save_site_diagrams(survey, files, origen, user):
     saved = 0
     for uploaded_file in files:
         if not uploaded_file:
+            continue
+        content_type = (uploaded_file.content_type or '').lower()
+        extension = os.path.splitext(uploaded_file.name or '')[1].lower()
+        is_image = content_type.startswith('image/') and extension in {
+            '.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.tif', '.tiff',
+        }
+        is_pdf = content_type == 'application/pdf' and extension == '.pdf'
+        if not (is_image or is_pdf):
             continue
         safe_name = get_valid_filename(os.path.basename(uploaded_file.name))
         path = default_storage.save(
@@ -1886,7 +1895,16 @@ def export_word(request, pk):
                         set_cell_margins(cell_img, top=180, bottom=120, left=170, right=170)
                         p_img = cell_img.paragraphs[0]
                         p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                        if os.path.exists(img_path):
+                        if diagram.is_pdf:
+                            run_pdf = p_img.add_run('ARCHIVO PDF ADJUNTO\n')
+                            run_pdf.bold = True
+                            run_pdf.font.name = 'Source Sans Pro'
+                            run_pdf.font.size = Pt(11)
+                            run_pdf.font.color.rgb = docx.shared.RGBColor(0xD9, 0x30, 0x25)
+                            run_name = p_img.add_run(diagram.original_name or 'Plano o diagrama.pdf')
+                            run_name.font.name = 'Source Sans Pro'
+                            run_name.font.size = Pt(10)
+                        elif os.path.exists(img_path):
                             run_img = p_img.add_run()
                             run_img.add_picture(img_path, **fit_picture_size(img_path))
                         else:
@@ -1914,7 +1932,9 @@ def export_word(request, pk):
                     parent.insert(parent.index(p_element), diagram_table._element)
 
                 # Fotografias
-                photos = survey.photos.filter(incluir_documento=True, descartada=False)
+                photos = list(
+                    survey.photos.filter(incluir_documento=True, descartada=False).order_by('id')
+                )
                 if photos:
                     heading_f = doc.add_paragraph()
                     heading_f.paragraph_format.space_before = Pt(10)
@@ -1926,58 +1946,67 @@ def export_word(request, pk):
                     rf.font.color.rgb = docx.shared.RGBColor(0x1A, 0x3A, 0x5C)
                     parent.insert(parent.index(p_element), heading_f._element)
 
-                    photo_table = doc.add_table(rows=0, cols=1)
+                    photo_table = doc.add_table(rows=0, cols=2)
                     photo_table.alignment = WD_TABLE_ALIGNMENT.CENTER
-                    photo_table.autofit = True
+                    photo_table.autofit = False
 
-                    for idx, photo in enumerate(photos, start=1):
-                        img_path = os.path.join(settings.MEDIA_ROOT, photo.path)
+                    for offset in range(0, len(photos), 2):
+                        row = photo_table.add_row()
+                        tr_pr = row._tr.get_or_add_trPr()
+                        tr_pr.append(OxmlElement('w:cantSplit'))
+                        for column in range(2):
+                            cell = row.cells[column]
+                            cell.width = Inches(3.2)
+                            set_cell_shading(cell, 'FFFFFF')
+                            set_cell_borders(cell, color='C8D9EE', size='6')
+                            set_cell_margins(cell, top=130, bottom=130, left=120, right=120)
+                            photo_index = offset + column
+                            if photo_index >= len(photos):
+                                set_cell_shading(cell, 'F7FAFD')
+                                continue
 
-                        row_img = photo_table.add_row()
-                        cell_img = row_img.cells[0]
-                        cell_img.width = Inches(6.55)
-                        set_cell_shading(cell_img, 'FFFFFF')
-                        set_cell_borders(cell_img, color='C8D9EE', size='8')
-                        set_cell_margins(cell_img, top=180, bottom=120, left=170, right=170)
-                        p_img = cell_img.paragraphs[0]
-                        p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                        if os.path.exists(img_path):
-                            run_img = p_img.add_run()
-                            run_img.add_picture(img_path, **fit_picture_size(img_path))
-                        else:
-                            run_err = p_img.add_run('(IMAGEN NO ENCONTRADA)')
-                            run_err.italic = True
-                            run_err.font.name = 'Source Sans Pro'
-                            run_err.font.size = Pt(10)
+                            photo = photos[photo_index]
+                            p_img = cell.paragraphs[0]
+                            p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                            p_img.paragraph_format.space_after = Pt(5)
+                            image_stream = docx_image_stream(photo.path)
+                            if image_stream:
+                                p_img.add_run().add_picture(
+                                    image_stream,
+                                    width=Inches(2.85),
+                                    height=Inches(1.9),
+                                )
+                            else:
+                                run_err = p_img.add_run('EVIDENCIA NO DISPONIBLE')
+                                run_err.italic = True
+                                run_err.font.name = 'Source Sans Pro'
+                                run_err.font.size = Pt(9)
+                                run_err.font.color.rgb = docx.shared.RGBColor(0x78, 0x82, 0x90)
 
-                        row_cap = photo_table.add_row()
-                        cell_cap = row_cap.cells[0]
-                        cell_cap.width = Inches(6.55)
-                        set_cell_shading(cell_cap, 'EAF1FB')
-                        set_cell_borders(cell_cap, color='C8D9EE', size='6')
-                        set_cell_margins(cell_cap, top=100, bottom=160, left=160, right=160)
-                        p_cap = cell_cap.paragraphs[0]
-                        p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                            p_cap = cell.add_paragraph()
+                            p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                            p_cap.paragraph_format.space_after = Pt(0)
+                            caption = (photo.descripcion or 'PUNTO DE INSPECCION TECNICA').upper()
+                            category = (photo.categoria or '').upper()
+                            cat_prefix = f'{category} / ' if category else ''
+                            uploader_name = (
+                                photo.user.name or photo.user.username
+                                if photo.user
+                                else 'Sin autor registrado'
+                            )
 
-                        caption = (photo.descripcion or 'PUNTO DE INSPECCION TECNICA').upper()
-                        category = (photo.categoria or '').upper()
-                        cat_prefix = f'{category} / ' if category else ''
-                        uploader = (
-                            f'Capturado por: {photo.user.name}'
-                            if photo.user and photo.user.name
-                            else 'Capturado en campo'
-                        )
+                            run_title = p_cap.add_run(
+                                f'FOTO {photo_index + 1} / {cat_prefix}{caption}\n'
+                            )
+                            run_title.bold = True
+                            run_title.font.name = 'Source Sans Pro'
+                            run_title.font.size = Pt(8.5)
+                            run_title.font.color.rgb = docx.shared.RGBColor(0x1A, 0x3A, 0x5C)
 
-                        run_title = p_cap.add_run(f'FOTO {idx} / {cat_prefix}{caption}\n')
-                        run_title.bold = True
-                        run_title.font.name = 'Source Sans Pro'
-                        run_title.font.size = Pt(9)
-                        run_title.font.color.rgb = docx.shared.RGBColor(0x1A, 0x3A, 0x5C)
-
-                        run_meta = p_cap.add_run(uploader)
-                        run_meta.font.name = 'Source Sans Pro'
-                        run_meta.font.size = Pt(8)
-                        run_meta.font.color.rgb = docx.shared.RGBColor(0x64, 0x74, 0x8B)
+                            run_meta = p_cap.add_run(f'Subida por: {uploader_name}')
+                            run_meta.font.name = 'Source Sans Pro'
+                            run_meta.font.size = Pt(8)
+                            run_meta.font.color.rgb = docx.shared.RGBColor(0x1A, 0x5C, 0xB0)
 
                     parent.replace(p_element, photo_table._element)
                 else:

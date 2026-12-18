@@ -793,6 +793,78 @@
 
   /* Empty state */
   .project-empty { min-height: 240px; display: grid; place-items: center; padding: 32px; text-align: center; }
+
+  /* Mobile-only "Más" action toggle (hidden on desktop) */
+  .site-card-more-btn { display: none; }
+  .site-card-more-btn svg { transition: transform .18s ease; }
+  .site-card.is-mobile-expanded .site-card-more-btn svg { transform: rotate(180deg); }
+
+  /* Expand / collapse bar (shows first 5 by default) */
+  .survey-expand-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 22px 18px;
+    border-top: 1px solid rgba(142, 197, 255, .10);
+    background: rgba(10, 22, 40, .35);
+    flex-wrap: wrap;
+  }
+  body.gds-light-theme .survey-expand-bar,
+  body:not(.gds-dark-theme) .survey-expand-bar {
+    background: #f8fafc;
+    border-top: 1px solid rgba(16, 32, 51, 0.08);
+  }
+  .survey-expand-meta {
+    font-size: 12px;
+    font-weight: 600;
+    color: #8faec9;
+  }
+  body.gds-light-theme .survey-expand-meta,
+  body:not(.gds-dark-theme) .survey-expand-meta {
+    color: #64748b;
+  }
+  .survey-expand-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 36px;
+    padding: 0 16px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    border: 1px solid rgba(142, 197, 255, .28);
+    background: rgba(47, 140, 255, .14);
+    color: #93c5fd;
+    transition: all .15s ease;
+  }
+  .survey-expand-btn:hover {
+    background: rgba(47, 140, 255, .24);
+    border-color: rgba(142, 197, 255, .45);
+    color: #ffffff;
+  }
+  .survey-expand-btn svg {
+    width: 15px;
+    height: 15px;
+    transition: transform .18s ease;
+  }
+  .survey-expand-btn.is-expanded svg {
+    transform: rotate(180deg);
+  }
+  body.gds-light-theme .survey-expand-btn,
+  body:not(.gds-dark-theme) .survey-expand-btn {
+    background: #eff6ff;
+    border-color: rgba(37, 99, 235, 0.25);
+    color: #1d4ed8;
+  }
+  body.gds-light-theme .survey-expand-btn:hover,
+  body:not(.gds-dark-theme) .survey-expand-btn:hover {
+    background: #dbeafe;
+    border-color: rgba(37, 99, 235, 0.40);
+  }
 </style>
 {% endblock %}
 
@@ -803,12 +875,12 @@
   ══════════════════════════════════════════════════════════════ */
   @media (max-width: 768px) {
     body.gds-dark-theme .project-home {
-      padding: 8px 10px calc(106px + env(safe-area-inset-bottom, 0px)) !important;
+      padding: 4px 0 16px !important;
       background: #060d18 !important;
     }
     body.gds-light-theme .project-home,
     body:not(.gds-dark-theme) .project-home {
-      padding: 8px 10px calc(106px + env(safe-area-inset-bottom, 0px)) !important;
+      padding: 4px 0 16px !important;
       background: #f0f4f9 !important;
     }
     .project-home-shell { gap: 10px !important; }
@@ -824,107 +896,210 @@
       box-shadow: none !important; border-radius: 0 !important;
     }
     .project-list-head {
-      padding: 6px 4px 10px !important;
-      border: none !important; background: transparent !important;
+      display: grid !important;
+      gap: 8px !important;
+      padding: 10px 12px 8px !important;
+      border: none !important;
+      background: transparent !important;
     }
     .project-list-icon { display: none !important; }
     .project-list-title small { display: none !important; }
-    .project-list-title h2 { font-size: 16px !important; font-weight: 900 !important; color: #f8fbff !important; }
-    .project-count-pill { min-height: 26px !important; padding: 0 10px !important; font-size: 10.5px !important; }
-
-    .project-survey-list { padding: 12px 10px !important; gap: 10px !important; }
-
-    /* Mobile Adaptations for Modern Site Cards */
-    .survey-search-box {
-      width: 100% !important;
+    .project-list-title { min-width: 0 !important; }
+    .project-list-title h2 {
+      font-size: 16px !important;
+      font-weight: 900 !important;
+      color: #f8fbff !important;
+      max-width: 100% !important;
+      overflow: hidden !important;
+      text-overflow: ellipsis !important;
+      white-space: nowrap !important;
     }
     .project-list-actions {
       width: 100% !important;
-      flex-direction: column !important;
-      align-items: stretch !important;
+      min-width: 0 !important;
+      flex-direction: row !important;
+      align-items: center !important;
       gap: 8px !important;
     }
-    .project-list-head {
-      padding: 14px 14px 10px !important;
+    .survey-search-box {
+      flex: 1 1 auto !important;
+      width: auto !important;
+      min-width: 0 !important;
+    }
+    .survey-search-box input {
+      height: 38px !important;
+      border-radius: 10px !important;
+      font-size: 16px !important;
+    }
+    .project-count-pill {
+      flex: 0 0 auto !important;
+      min-height: 30px !important;
+      padding: 0 9px !important;
+      font-size: 10.5px !important;
     }
     .survey-filter-tabs {
-      padding: 8px 12px !important;
+      padding: 6px 10px !important;
+      margin: 0 !important;
+      gap: 5px !important;
+      scrollbar-width: none !important;
+      -webkit-overflow-scrolling: touch !important;
     }
+    .survey-filter-tabs::-webkit-scrollbar { display: none !important; }
+    .survey-tab-btn {
+      min-height: 30px !important;
+      padding: 4px 10px !important;
+      font-size: 11px !important;
+    }
+
+    /* Lista compacta y sin scroll interno atrapado */
+    .project-survey-list {
+      padding: 8px 10px !important;
+      gap: 8px !important;
+      max-height: none !important;
+      min-height: 80px !important;
+      overflow-y: visible !important;
+      overflow-x: hidden !important;
+    }
+
+    /* Tarjeta de Site Survey compacta en teléfono */
     .site-card {
-      padding: 14px 14px !important;
-      gap: 12px !important;
+      width: 100% !important;
+      min-width: 0 !important;
+      padding: 10px 12px !important;
+      gap: 7px !important;
+      border-radius: 12px !important;
+      box-shadow: 0 3px 10px rgba(16, 32, 51, .07) !important;
     }
-    .site-card-title {
-      font-size: 15px !important;
+    .site-card:hover { transform: none !important; }
+    .site-card-top {
+      position: relative !important;
+      flex-direction: column !important;
+      align-items: stretch !important;
+      gap: 3px !important;
     }
+    .site-card-headline {
+      gap: 0 !important;
+      width: 100% !important;
+    }
+    .site-card-icon { display: none !important; }
+    .site-card-title-group { min-width: 0 !important; flex: 1 !important; }
+    .site-card-badges {
+      gap: 5px !important;
+      margin-bottom: 3px !important;
+      padding-right: 88px !important;
+    }
+    .site-id-badge { font-size: 10px !important; padding: 1px 6px !important; }
+    .status-badge, .cot-badge, .survey-quote-alert {
+      font-size: 10px !important;
+      padding: 2px 6px !important;
+    }
+    .site-card-title { font-size: 14px !important; line-height: 1.25 !important; }
+    .site-card-title a {
+      display: block !important;
+      white-space: normal !important;
+      overflow: visible !important;
+      line-height: 1.25 !important;
+    }
+    .site-card-date {
+      position: absolute !important;
+      top: 1px !important;
+      right: 0 !important;
+      padding: 0 !important;
+      background: transparent !important;
+      border: none !important;
+      font-size: 10.5px !important;
+      gap: 4px !important;
+    }
+    .site-card-date svg { width: 12px !important; height: 12px !important; }
+
+    /* Meta compacta en 2 columnas sin etiquetas largas */
     .site-card-meta-grid {
       display: grid !important;
-      grid-template-columns: 1fr 1fr !important;
-      gap: 8px 10px !important;
-      padding: 8px 10px !important;
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      gap: 4px 10px !important;
+      padding: 6px 8px !important;
+      border-radius: 8px !important;
     }
+    .site-meta-label { display: none !important; }
+    .site-meta-item {
+      font-size: 11px !important;
+      gap: 4px !important;
+      min-width: 0 !important;
+      align-items: center !important;
+    }
+    .site-meta-item svg { width: 12px !important; height: 12px !important; }
+    .site-meta-val {
+      min-width: 0 !important;
+      font-size: 11px !important;
+      line-height: 1.25 !important;
+      white-space: nowrap !important;
+      overflow: hidden !important;
+      text-overflow: ellipsis !important;
+    }
+
+    /* Footer compacto: 1 fila rápida + "Más" desplegable por tarjeta */
     .site-card-footer {
       flex-direction: column !important;
       align-items: stretch !important;
-      gap: 10px !important;
+      padding-top: 6px !important;
+      gap: 7px !important;
     }
+    .site-options-strip {
+      display: none !important;
+      width: 100% !important;
+      overflow-x: auto !important;
+      flex-wrap: nowrap !important;
+      padding-bottom: 2px !important;
+    }
+    .site-card.is-mobile-expanded .site-options-strip {
+      display: flex !important;
+    }
+    .site-options-strip > * { flex: 0 0 auto !important; }
+
     .site-actions-strip {
       display: flex !important;
       flex-wrap: wrap !important;
+      align-items: center !important;
+      justify-content: flex-start !important;
       gap: 6px !important;
       width: 100% !important;
     }
     .btn-site-primary {
       flex: 1 1 auto !important;
+      min-height: 34px !important;
+      height: 34px !important;
+      padding: 0 10px !important;
+      font-size: 11.5px !important;
       justify-content: center !important;
     }
     .btn-site-tool {
       flex: 0 0 auto !important;
+      min-height: 34px !important;
+      height: 34px !important;
+      padding: 0 9px !important;
+      font-size: 11px !important;
+    }
+    .site-mobile-secondary {
+      display: none !important;
+    }
+    .site-card.is-mobile-expanded .site-mobile-secondary {
+      display: inline-flex !important;
+    }
+    .site-card-more-btn {
+      display: inline-flex !important;
     }
 
-    /* Lectura compacta y consistente en teléfono */
-    .project-list-title { min-width: 0 !important; }
-    .project-list-title h2 {
-      max-width: calc(100vw - 120px) !important;
-      overflow: hidden !important;
-      text-overflow: ellipsis !important;
-      white-space: nowrap !important;
+    .survey-expand-bar {
+      padding: 10px 12px 12px !important;
+      flex-direction: column !important;
+      align-items: stretch !important;
+      text-align: center !important;
+      gap: 7px !important;
     }
-    .project-list-actions { min-width: 0 !important; }
-    .survey-search-box input { height: 42px !important; border-radius: 9px !important; }
-    .survey-filter-tabs {
-      scrollbar-width: none !important;
-      -webkit-overflow-scrolling: touch !important;
-    }
-    .survey-filter-tabs::-webkit-scrollbar { display: none !important; }
-    .survey-tab-btn { min-height: 34px !important; padding: 6px 11px !important; }
-    .site-card {
+    .survey-expand-btn {
       width: 100% !important;
-      min-width: 0 !important;
-      border-radius: 12px !important;
-      box-shadow: 0 4px 14px rgba(16, 32, 51, .08) !important;
+      min-height: 40px !important;
     }
-    .site-card-headline { gap: 10px !important; }
-    .site-card-icon { width: 38px !important; height: 38px !important; border-radius: 10px !important; }
-    .site-card-title-group { min-width: 0 !important; }
-    .site-card-title a {
-      display: block !important;
-      overflow: hidden !important;
-      text-overflow: ellipsis !important;
-      white-space: nowrap !important;
-    }
-    .site-card-date { align-self: flex-start !important; font-size: 11px !important; padding: 5px 9px !important; }
-    .site-meta-item { min-width: 0 !important; align-items: flex-start !important; }
-    .site-meta-val {
-      min-width: 0 !important;
-      overflow: hidden !important;
-      text-overflow: ellipsis !important;
-      white-space: nowrap !important;
-    }
-    .site-options-strip { width: 100% !important; overflow-x: auto !important; flex-wrap: nowrap !important; padding-bottom: 2px !important; }
-    .site-options-strip > * { flex: 0 0 auto !important; }
-    .site-actions-strip { justify-content: flex-start !important; }
-    .btn-site-tool, .btn-site-primary { min-height: 36px !important; }
 
     body.gds-light-theme .project-list-title h2,
     body:not(.gds-dark-theme) .project-list-title h2 { color: #102033 !important; }
@@ -939,31 +1114,32 @@
     body.gds-light-theme .survey-search-box input,
     body:not(.gds-dark-theme) .survey-search-box input { background: #ffffff !important; color: #102033 !important; border-color: #cbd8e5 !important; }
 
-    /* Reordenamiento visual del encabezado móvil */
+    /* Encabezado móvil compacto */
     .mobile-module-surveys .module-command-card {
       display: grid !important;
-      gap: 14px !important;
-      padding: 16px !important;
-      border-radius: 18px !important;
+      gap: 9px !important;
+      padding: 12px !important;
+      border-radius: 14px !important;
       overflow: hidden !important;
     }
     .mobile-module-surveys .mobile-command-top {
       display: grid !important;
-      grid-template-columns: minmax(0, 1fr) 48px !important;
+      grid-template-columns: minmax(0, 1fr) 42px !important;
       align-items: center !important;
-      gap: 12px !important;
+      gap: 10px !important;
     }
     .mobile-module-surveys .mobile-command-copy { min-width: 0 !important; }
     .mobile-module-surveys .mobile-online-pill {
       width: fit-content !important;
       max-width: 100% !important;
-      margin-bottom: 7px !important;
+      margin-bottom: 4px !important;
+      padding: 3px 8px !important;
       font-size: 9px !important;
       letter-spacing: .06em !important;
     }
     .mobile-module-surveys .mobile-command-copy h2 {
       margin: 0 !important;
-      font-size: 22px !important;
+      font-size: 19px !important;
       line-height: 1.08 !important;
       letter-spacing: -.02em !important;
       overflow: hidden !important;
@@ -971,86 +1147,43 @@
       white-space: nowrap !important;
     }
     .mobile-module-surveys .mobile-command-copy p {
-      margin: 5px 0 0 !important;
-      font-size: 11px !important;
-      line-height: 1.3 !important;
+      display: none !important;
     }
     .mobile-module-surveys .mobile-command-avatar {
-      width: 48px !important;
-      height: 48px !important;
+      width: 42px !important;
+      height: 42px !important;
       display: grid !important;
       place-items: center !important;
-      border-radius: 14px !important;
-      font-size: 20px !important;
+      border-radius: 12px !important;
+      font-size: 17px !important;
     }
     .mobile-module-surveys .mobile-primary-action {
-      min-height: 48px !important;
-      padding: 10px 13px !important;
-      border-radius: 11px !important;
+      min-height: 42px !important;
+      padding: 8px 11px !important;
+      border-radius: 10px !important;
     }
-    .mobile-module-surveys .mobile-primary-action strong { font-size: 13px !important; }
-    .mobile-module-surveys .mobile-primary-action small { font-size: 10px !important; }
+    .mobile-module-surveys .mobile-primary-action strong { font-size: 12.5px !important; }
+    .mobile-module-surveys .mobile-primary-action small { display: none !important; }
     .mobile-module-surveys .mobile-metrics-strip {
       display: grid !important;
       grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-      gap: 7px !important;
-      padding-top: 2px !important;
+      gap: 6px !important;
+      padding: 4px !important;
     }
     .mobile-module-surveys .mobile-metric {
       min-width: 0 !important;
-      min-height: 52px !important;
+      min-height: 38px !important;
       display: flex !important;
       flex-direction: column !important;
       justify-content: center !important;
-      padding: 8px 6px !important;
-      border-radius: 10px !important;
+      padding: 4px 5px !important;
+      border-radius: 8px !important;
       text-align: center !important;
     }
-    .mobile-module-surveys .mobile-metric strong { font-size: 18px !important; line-height: 1 !important; }
-    .mobile-module-surveys .mobile-metric span { margin-top: 3px !important; font-size: 9px !important; }
+    .mobile-module-surveys .mobile-metric strong { font-size: 15px !important; line-height: 1 !important; }
+    .mobile-module-surveys .mobile-metric span { margin-top: 2px !important; font-size: 8.5px !important; }
 
-    /* Cabecera de la cartera */
-    .project-list-head {
-      display: grid !important;
-      gap: 10px !important;
-      padding: 10px 4px 8px !important;
-    }
-    .project-list-head > .project-list-title { align-items: center !important; }
-    .project-list-head > .project-list-actions { gap: 8px !important; }
-    .project-list-actions .project-count-pill { align-self: flex-start !important; }
-    .survey-filter-tabs { margin: 0 -4px !important; }
-
-    @media (max-width: 390px) {
-      .mobile-module-surveys .module-command-card { padding: 14px !important; }
-      .mobile-module-surveys .mobile-command-copy h2 { font-size: 20px !important; }
-      .mobile-module-surveys .mobile-command-avatar { width: 44px !important; height: 44px !important; }
-      .mobile-module-surveys .mobile-metric { min-height: 48px !important; }
-      .mobile-module-surveys .mobile-metric strong { font-size: 17px !important; }
-    }
-
-    /* La cartera se desplaza dentro de su propio panel */
-    .project-survey-list {
-      max-height: min(610px, calc(100dvh - 300px)) !important;
-      min-height: 120px !important;
-      overflow-y: auto !important;
-      overflow-x: hidden !important;
-      overscroll-behavior: contain !important;
-      scrollbar-width: thin !important;
-      scrollbar-color: rgba(37, 99, 235, .42) transparent !important;
-    }
-    .project-survey-list::-webkit-scrollbar { width: 7px !important; }
-    .project-survey-list::-webkit-scrollbar-track { background: transparent !important; }
-    .project-survey-list::-webkit-scrollbar-thumb {
-      background: rgba(37, 99, 235, .42) !important;
-      border-radius: 999px !important;
-    }
-    .project-survey-list::-webkit-scrollbar-thumb:hover { background: rgba(37, 99, 235, .68) !important; }
-
-    @media (max-width: 390px) {
-      .project-survey-list { max-height: calc(100dvh - 278px) !important; }
-    }
-
-    /* Composicion clara para Site Surveys en telefono */
+    /* Composición clara en modo claro */
     body.gds-light-theme .mobile-module-surveys,
     body:not(.gds-dark-theme) .mobile-module-surveys {
       min-height: 0 !important;
@@ -1061,17 +1194,17 @@
       min-height: 0 !important;
       height: auto !important;
       align-content: start !important;
-      padding: 14px !important;
-      gap: 11px !important;
+      padding: 12px !important;
+      gap: 9px !important;
       border: 1px solid #c9dced !important;
-      border-radius: 18px !important;
+      border-radius: 14px !important;
       background: linear-gradient(145deg, #ffffff 0%, #f4f8fc 100%) !important;
-      box-shadow: 0 8px 22px rgba(24, 54, 84, .09) !important;
+      box-shadow: 0 6px 16px rgba(24, 54, 84, .08) !important;
     }
     body.gds-light-theme .mobile-module-surveys .mobile-online-pill,
     body:not(.gds-dark-theme) .mobile-module-surveys .mobile-online-pill {
-      margin-bottom: 5px !important;
-      padding: 5px 9px !important;
+      margin-bottom: 4px !important;
+      padding: 3px 8px !important;
       color: #176b58 !important;
       background: #e4f6ef !important;
       border-color: #b9e5d6 !important;
@@ -1079,10 +1212,6 @@
     body.gds-light-theme .mobile-module-surveys .mobile-command-copy h2,
     body:not(.gds-dark-theme) .mobile-module-surveys .mobile-command-copy h2 {
       color: #102033 !important;
-    }
-    body.gds-light-theme .mobile-module-surveys .mobile-command-copy p,
-    body:not(.gds-dark-theme) .mobile-module-surveys .mobile-command-copy p {
-      color: #60758b !important;
     }
     body.gds-light-theme .mobile-module-surveys .mobile-command-avatar,
     body:not(.gds-dark-theme) .mobile-module-surveys .mobile-command-avatar {
@@ -1093,9 +1222,9 @@
     }
     body.gds-light-theme .mobile-module-surveys .mobile-primary-action,
     body:not(.gds-dark-theme) .mobile-module-surveys .mobile-primary-action {
-      min-height: 54px !important;
-      margin-top: 2px !important;
-      padding: 10px 12px !important;
+      min-height: 42px !important;
+      margin-top: 0 !important;
+      padding: 8px 11px !important;
       color: #174a91 !important;
       background: #edf5ff !important;
       border-color: #c6ddf7 !important;
@@ -1105,21 +1234,17 @@
     body:not(.gds-dark-theme) .mobile-module-surveys .mobile-primary-action strong {
       color: #174a91 !important;
     }
-    body.gds-light-theme .mobile-module-surveys .mobile-primary-action small,
-    body:not(.gds-dark-theme) .mobile-module-surveys .mobile-primary-action small {
-      color: #607b9a !important;
-    }
     body.gds-light-theme .mobile-module-surveys .mobile-metrics-strip,
     body:not(.gds-dark-theme) .mobile-module-surveys .mobile-metrics-strip {
-      margin-top: 1px !important;
-      padding: 6px !important;
+      margin-top: 0 !important;
+      padding: 4px !important;
       background: #eaf2fa !important;
       border-color: #d5e3ef !important;
     }
     body.gds-light-theme .mobile-module-surveys .mobile-metric,
     body:not(.gds-dark-theme) .mobile-module-surveys .mobile-metric {
-      min-height: 46px !important;
-      padding: 7px 5px !important;
+      min-height: 38px !important;
+      padding: 4px 5px !important;
       background: #ffffff !important;
       border: 1px solid #d9e5ef !important;
     }
@@ -1132,45 +1257,53 @@
     body:not(.gds-dark-theme) .project-list-panel {
       overflow: hidden !important;
       border: 1px solid #d4e0eb !important;
-      border-radius: 18px !important;
+      border-radius: 14px !important;
       background: #ffffff !important;
-      box-shadow: 0 8px 22px rgba(24, 54, 84, .07) !important;
+      box-shadow: 0 6px 18px rgba(24, 54, 84, .06) !important;
     }
     body.gds-light-theme .project-list-head,
     body:not(.gds-dark-theme) .project-list-head {
-      padding: 14px 14px 10px !important;
+      padding: 10px 12px 8px !important;
       background: #f7fafd !important;
       border-bottom-color: #e0e8f0 !important;
     }
     body.gds-light-theme .project-list-title h2,
-    body:not(.gds-dark-theme) .project-list-title h2 { font-size: 17px !important; }
+    body:not(.gds-dark-theme) .project-list-title h2 { font-size: 15.5px !important; }
     body.gds-light-theme .project-list-actions,
     body:not(.gds-dark-theme) .project-list-actions { gap: 7px !important; }
     body.gds-light-theme .survey-search-box input,
     body:not(.gds-dark-theme) .survey-search-box input {
-      height: 40px !important;
+      height: 38px !important;
       background: #ffffff !important;
       border-color: #cbd9e6 !important;
       box-shadow: 0 2px 6px rgba(24, 54, 84, .04) !important;
     }
     body.gds-light-theme .survey-filter-tabs,
     body:not(.gds-dark-theme) .survey-filter-tabs {
-      padding: 8px 10px !important;
+      padding: 6px 10px !important;
       background: #ffffff !important;
       border-bottom-color: #e0e8f0 !important;
     }
     body.gds-light-theme .project-survey-list,
     body:not(.gds-dark-theme) .project-survey-list {
-      padding: 10px !important;
+      padding: 8px 10px !important;
       background: #f3f7fb !important;
     }
     body.gds-light-theme .site-card,
     body:not(.gds-dark-theme) .site-card {
-      gap: 10px !important;
-      padding: 12px !important;
-      border-radius: 14px !important;
-      box-shadow: 0 4px 12px rgba(24, 54, 84, .07) !important;
+      gap: 7px !important;
+      padding: 10px 12px !important;
+      border-radius: 12px !important;
+      box-shadow: 0 3px 10px rgba(24, 54, 84, .06) !important;
     }
+  }
+
+  @media (max-width: 390px) {
+    .mobile-module-surveys .module-command-card { padding: 10px !important; }
+    .mobile-module-surveys .mobile-command-copy h2 { font-size: 18px !important; }
+    .mobile-module-surveys .mobile-command-avatar { width: 38px !important; height: 38px !important; }
+    .site-card-badges { padding-right: 82px !important; }
+    .site-card-meta-grid { gap: 4px 6px !important; padding: 6px 7px !important; }
   }
 </style>
 {% endblock %}
@@ -1413,25 +1546,29 @@
                 <a href="{% url 'site_survey.export.pdf' survey.id %}#toolbar=0" target="_blank" class="btn-site-tool" title="Exportar a PDF">
                   <i data-lucide="file-text"></i> PDF
                 </a>
-                <a href="{% url 'site_survey.export.word' survey.id %}" class="btn-site-tool" title="Exportar a Word">
+                <a href="{% url 'site_survey.export.word' survey.id %}" class="btn-site-tool site-mobile-secondary" title="Exportar a Word">
                   <i data-lucide="file-type-2"></i> Word
                 </a>
-                <a href="{% url 'site_survey.export.json' survey.id %}" class="btn-site-tool" title="Descargar JSON para importar en otro sistema">
+                <a href="{% url 'site_survey.export.json' survey.id %}" class="btn-site-tool site-mobile-secondary" title="Descargar JSON para importar en otro sistema">
                   <i data-lucide="braces"></i> JSON
                 </a>
                 {% if user.role == 'admin' or user.role == 'tecnicos' or user.role == 'tecnico' or user.role == 'soporte_tecnico' %}
-                  <a href="{% url 'reportes.create' %}?site_survey_id={{ survey.id }}" class="btn-site-tool btn-site-tool--report" title="Generar Reporte Técnico">
+                  <a href="{% url 'reportes.create' %}?site_survey_id={{ survey.id }}" class="btn-site-tool btn-site-tool--report site-mobile-secondary" title="Generar Reporte Técnico">
                     <i data-lucide="file-plus-2"></i> Reporte
                   </a>
                 {% endif %}
                 {% if user.role == 'admin' %}
-                  <form method="POST" action="{% url 'site_survey.destroy' survey.id %}" onsubmit="return confirm('¿Seguro que deseas eliminar este Site Survey? Se borrarán sus fotos y diagramas.')" class="site-delete-form">
+                  <form method="POST" action="{% url 'site_survey.destroy' survey.id %}" onsubmit="return confirm('¿Seguro que deseas eliminar este Site Survey? Se borrarán sus fotos y diagramas.')" class="site-delete-form site-mobile-secondary">
                     {% csrf_token %}
                     <button type="submit" class="btn-site-tool btn-site-tool--danger" title="Eliminar survey">
                       <i data-lucide="trash-2"></i>
                     </button>
                   </form>
                 {% endif %}
+                <button type="button" class="btn-site-tool site-card-more-btn" aria-expanded="false" title="Ver opciones y más acciones">
+                  <span class="site-more-label">Más</span>
+                  <i data-lucide="chevron-down"></i>
+                </button>
               </div>
             </div>
           </article>
@@ -1458,6 +1595,14 @@
           </div>
         </div>
       </div>
+
+      <div id="surveyExpandBar" class="survey-expand-bar" style="display:none;">
+        <span id="surveyExpandMeta" class="survey-expand-meta"></span>
+        <button type="button" id="surveyExpandBtn" class="survey-expand-btn" aria-expanded="false">
+          <span id="surveyExpandBtnText">Ver todos</span>
+          <i data-lucide="chevron-down"></i>
+        </button>
+      </div>
     </section>
 
   </div>
@@ -1467,21 +1612,29 @@
 {% block scripts %}
 <script>
   document.addEventListener('DOMContentLoaded', function() {
+    const INITIAL_VISIBLE_COUNT = 5;
     const searchInput = document.getElementById('surveySearchInput');
     const searchClear = document.getElementById('surveySearchClear');
     const tabButtons = document.querySelectorAll('.survey-tab-btn');
-    const cards = document.querySelectorAll('#surveyCardList .site-card');
+    const cards = Array.from(document.querySelectorAll('#surveyCardList .site-card'));
     const countBadge = document.getElementById('surveyCountBadge');
     const emptyState = document.getElementById('surveyFilterEmpty');
     const resetBtn = document.getElementById('surveyResetFilters');
+    const expandBar = document.getElementById('surveyExpandBar');
+    const expandMeta = document.getElementById('surveyExpandMeta');
+    const expandBtn = document.getElementById('surveyExpandBtn');
+    const expandBtnText = document.getElementById('surveyExpandBtnText');
+    const listPanel = document.querySelector('.project-list-panel');
 
     let currentFilter = 'all';
+    let isListExpanded = false;
 
     function filterSurveys() {
       const q = (searchInput ? searchInput.value : '').toLowerCase().trim();
-      let visibleCount = 0;
+      const matchedCards = [];
 
       cards.forEach(card => {
+        card.style.display = 'none';
         const searchText = (card.getAttribute('data-search') || '').toLowerCase();
         const status = (card.getAttribute('data-status') || '').toLowerCase();
 
@@ -1489,19 +1642,41 @@
         const matchesStatus = currentFilter === 'all' || status === currentFilter;
 
         if (matchesQuery && matchesStatus) {
-          card.style.display = 'flex';
-          visibleCount++;
-        } else {
-          card.style.display = 'none';
+          matchedCards.push(card);
         }
       });
 
+      const hasMoreThanLimit = matchedCards.length > INITIAL_VISIBLE_COUNT;
+      const limit = (!isListExpanded && hasMoreThanLimit) ? INITIAL_VISIBLE_COUNT : matchedCards.length;
+
+      for (let i = 0; i < limit; i++) {
+        matchedCards[i].style.display = 'flex';
+      }
+
       if (countBadge) {
-        countBadge.textContent = visibleCount + (visibleCount === 1 ? ' registro' : ' registros');
+        countBadge.textContent = matchedCards.length + (matchedCards.length === 1 ? ' registro' : ' registros');
+      }
+
+      if (expandBar && expandMeta && expandBtn && expandBtnText) {
+        if (hasMoreThanLimit) {
+          const remaining = matchedCards.length - INITIAL_VISIBLE_COUNT;
+          expandBar.style.display = 'flex';
+          expandBtn.classList.toggle('is-expanded', isListExpanded);
+          expandBtn.setAttribute('aria-expanded', isListExpanded ? 'true' : 'false');
+          if (isListExpanded) {
+            expandMeta.textContent = 'Mostrando todos (' + matchedCards.length + ' levantamientos)';
+            expandBtnText.textContent = 'Mostrar solo los primeros ' + INITIAL_VISIBLE_COUNT;
+          } else {
+            expandMeta.textContent = 'Mostrando ' + INITIAL_VISIBLE_COUNT + ' de ' + matchedCards.length + ' levantamientos';
+            expandBtnText.textContent = 'Ver ' + remaining + ' más (' + matchedCards.length + ' en total)';
+          }
+        } else {
+          expandBar.style.display = 'none';
+        }
       }
 
       if (emptyState) {
-        emptyState.style.display = (visibleCount === 0 && cards.length > 0) ? 'grid' : 'none';
+        emptyState.style.display = (matchedCards.length === 0 && cards.length > 0) ? 'grid' : 'none';
       }
 
       if (searchClear && searchInput) {
@@ -1526,6 +1701,7 @@
         tabButtons.forEach(b => b.classList.remove('active'));
         this.classList.add('active');
         currentFilter = this.getAttribute('data-filter') || 'all';
+        isListExpanded = false;
         filterSurveys();
       });
     });
@@ -1534,10 +1710,34 @@
       resetBtn.addEventListener('click', function() {
         if (searchInput) searchInput.value = '';
         currentFilter = 'all';
+        isListExpanded = false;
         tabButtons.forEach(b => b.classList.toggle('active', b.getAttribute('data-filter') === 'all'));
         filterSurveys();
       });
     }
+
+    if (expandBtn) {
+      expandBtn.addEventListener('click', function() {
+        const wasExpanded = isListExpanded;
+        isListExpanded = !isListExpanded;
+        filterSurveys();
+        if (wasExpanded && listPanel) {
+          listPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    }
+
+    document.querySelectorAll('.site-card-more-btn').forEach(btn => {
+      btn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        const card = this.closest('.site-card');
+        if (!card) return;
+        const expanded = card.classList.toggle('is-mobile-expanded');
+        this.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        const label = this.querySelector('.site-more-label');
+        if (label) label.textContent = expanded ? 'Menos' : 'Más';
+      });
+    });
 
     // Make card background clickable while preserving individual action buttons
     cards.forEach(card => {
@@ -1547,6 +1747,8 @@
         if (href) window.location.href = href;
       });
     });
+
+    filterSurveys();
 
     if (window.lucide) {
       lucide.createIcons();

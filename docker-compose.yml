@@ -43,7 +43,9 @@ services:
       db:
         condition: service_healthy
     networks:
-      - gds-network
+      gds-network:
+        aliases:
+          - gds-web
 
   # ============================================================
   # 3. Contenedor de Servidor Web y Proxy Inverso (Nginx)
@@ -61,7 +63,9 @@ services:
     depends_on:
       - web
     networks:
-      - gds-network
+      gds-network:
+        aliases:
+          - gds-nginx
 
 # ============================================================
 # Volúmenes Persistentes y Red

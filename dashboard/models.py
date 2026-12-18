@@ -427,6 +427,11 @@ class SiteSurveyDiagram(models.Model):
     def __str__(self):
         return self.original_name or self.path
 
+    @property
+    def is_pdf(self):
+        name = self.original_name or self.path or ''
+        return name.lower().endswith('.pdf')
+
 
 class Report(models.Model):
 
@@ -658,6 +663,8 @@ class ReportExpense(models.Model):
     recipient = models.CharField(max_length=255, null=True, blank=True)
     notes = models.TextField(null=True, blank=True)
     receipt = models.FileField(upload_to='reportes/gastos/%Y/%m/', null=True, blank=True)
+    external_source = models.CharField(max_length=50, null=True, blank=True)
+    external_id = models.CharField(max_length=120, null=True, blank=True, db_index=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -671,6 +678,16 @@ class ReportExpense(models.Model):
     class Meta:
         db_table = 'report_admin_expenses'
         ordering = ['-expense_date', '-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['external_source', 'external_id'],
+                name='uniq_report_expense_external_ref',
+            ),
+        ]
+
+    @property
+    def is_external(self):
+        return bool(self.external_source and self.external_id)
 
     def __str__(self):
         return f'{self.get_category_display()} - ${self.amount} (Reporte #{self.report_id})'
@@ -704,7 +721,23 @@ class ReportMaterial(models.Model):
 
 
 class ReporteVisita(models.Model):
+    ESTADO_PENDIENTE = 'pendiente'
+    ESTADO_EN_PROGRESO = 'en_progreso'
+    ESTADO_FINALIZADA = 'finalizada'
+    ESTADO_CHOICES = [
+        (ESTADO_PENDIENTE, 'Pendiente'),
+        (ESTADO_EN_PROGRESO, 'En progreso'),
+        (ESTADO_FINALIZADA, 'Finalizada'),
+    ]
+
     reporte = models.ForeignKey(Report, on_delete=models.CASCADE, related_name='visitas')
+    conductor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='visitas_como_conductor',
+    )
     fecha = models.DateField(null=True, blank=True)
     hora_inicio = models.TimeField(null=True, blank=True)
     hora_fin = models.TimeField(null=True, blank=True)
@@ -717,6 +750,21 @@ class ReporteVisita(models.Model):
     hora_salida_oficina = models.TimeField(null=True, blank=True)
     fecha_regreso_oficina = models.DateField(null=True, blank=True)
     hora_regreso_oficina = models.TimeField(null=True, blank=True)
+    estado_documentacion = models.CharField(
+        max_length=20,
+        choices=ESTADO_CHOICES,
+        default=ESTADO_PENDIENTE,
+        db_index=True,
+    )
+    resumen_diario = models.JSONField(default=dict, blank=True)
+    finalizada_at = models.DateTimeField(null=True, blank=True)
+    finalizada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='visitas_documentadas_finalizadas',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

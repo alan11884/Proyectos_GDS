@@ -1,14 +1,20 @@
 import json
-from datetime import datetime, timezone as datetime_timezone
+import os
+import shutil
+import tempfile
+from io import BytesIO
+from zipfile import ZipFile
+from PIL import Image
+from datetime import datetime, timedelta, timezone as datetime_timezone
 from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, Client
+from django.test import TestCase, Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from decimal import Decimal
 from accounts.models import CustomUser
-from dashboard.models import Notification, Report, ReportExpense, ReporteVisita, ReportGPSPing, ReportOfflineEvent, SiteSurvey, ReportTechnicalMemory
+from dashboard.models import Notification, Report, ReportExpense, ReportMaterial, ReportPhoto, ReporteVisita, ReportGPSPing, ReportOfflineEvent, SiteSurvey, ReportTechnicalMemory
 from django.template.context import Context, RequestContext
 
 # Fix Python 3.14 copy(context) compatibility in test client
@@ -354,6 +360,8 @@ class ReportVisitSchedulingTests(TestCase):
         self.assertIsNone(self.report.hora_inicio)
         self.assertIsNone(self.report.hora_fin)
         self.assertEqual(self.visit.hora_regreso_oficina.strftime('%H:%M'), '17:20')
+        self.assertEqual(self.visit.estado_documentacion, ReporteVisita.ESTADO_FINALIZADA)
+        self.assertTrue(self.visit.resumen_diario)
         self.assertEqual(ReporteVisita.objects.filter(reporte=self.report).count(), 2)
         next_visit = ReporteVisita.objects.get(reporte=self.report, fecha='2026-11-10')
         self.assertIsNone(next_visit.hora_salida_oficina)
@@ -387,6 +395,109 @@ class ReportVisitSchedulingTests(TestCase):
         next_visit.refresh_from_db()
         self.assertEqual(self.report.status, Report.STATUS_COMPLETADO)
         self.assertEqual(next_visit.hora_regreso_oficina.strftime('%H:%M'), '16:10')
+
+    def test_each_visit_keeps_daily_document_and_final_export_is_consolidated(self):
+        second_visit = ReporteVisita.objects.create(
+            reporte=self.report,
+            fecha='2026-11-04',
+            hora_inicio='08:00',
+            hora_fin='17:00',
+            personal=self.tecnico.name,
+        )
+        self.visit.fecha_salida_oficina = '2026-11-03'
+        self.visit.hora_salida_oficina = '07:40'
+        self.visit.hora_fin_real = '16:30'
+        self.visit.save()
+        self.report.status = Report.STATUS_EN_PROGRESO
+        self.report.falla_comun = 'Enlace sin servicio'
+        self.report.solucion = 'Se reemplazó el conector del primer día'
+        self.report.notas = 'Continuar pruebas al día siguiente'
+        self.report.save()
+        ReportMaterial.objects.create(
+            report=self.report, user=self.tecnico, nombre='Conector RJ45', cantidad=2
+        )
+        ReportPhoto.objects.create(
+            report=self.report,
+            user=self.tecnico,
+            path='reportes/dia-uno.jpg',
+            descripcion='Trabajo del primer día',
+        )
+
+        self.client.login(email=self.tecnico.email, password='password123')
+        first_close = self.client.post(
+            reverse('reportes.live_complete', args=[self.report.id]),
+            data=json.dumps({'_offline_captured_at': '2026-11-03T17:10:00-06:00'}),
+            content_type='application/json',
+        )
+        self.assertEqual(first_close.status_code, 200)
+        self.assertTrue(first_close.json()['has_pending_visits'])
+        self.report.refresh_from_db()
+        self.visit.refresh_from_db()
+        self.assertEqual(self.report.status, Report.STATUS_ASIGNADO)
+        self.assertEqual(self.visit.estado_documentacion, ReporteVisita.ESTADO_FINALIZADA)
+        self.assertEqual(
+            self.visit.resumen_diario['solucion'],
+            'Se reemplazó el conector del primer día',
+        )
+        self.assertEqual(self.visit.resumen_diario['materiales'][0]['nombre'], 'Conector RJ45')
+        self.assertIsNone(self.report.solucion)
+        self.assertFalse(self.report.materials.exists())
+
+        self.report.status = Report.STATUS_EN_PROGRESO
+        self.report.solucion = 'Se certificó y entregó el enlace el segundo día'
+        self.report.notas = 'Servicio concluido'
+        self.report.save()
+        second_visit.fecha_salida_oficina = '2026-11-04'
+        second_visit.hora_salida_oficina = '07:50'
+        second_visit.hora_fin_real = '16:20'
+        second_visit.estado_documentacion = ReporteVisita.ESTADO_EN_PROGRESO
+        second_visit.save()
+        ReportMaterial.objects.create(
+            report=self.report, user=self.tecnico, nombre='Patch cord', cantidad=1
+        )
+
+        second_close = self.client.post(
+            reverse('reportes.live_complete', args=[self.report.id]),
+            data=json.dumps({'_offline_captured_at': '2026-11-04T16:45:00-06:00'}),
+            content_type='application/json',
+        )
+        self.assertEqual(second_close.status_code, 200)
+        self.assertFalse(second_close.json()['has_pending_visits'])
+        self.report.refresh_from_db()
+        second_visit.refresh_from_db()
+        self.assertEqual(self.report.status, Report.STATUS_COMPLETADO)
+        self.assertEqual(
+            second_visit.resumen_diario['solucion'],
+            'Se certificó y entregó el enlace el segundo día',
+        )
+
+        daily_pdf = self.client.get(
+            reverse('reportes.visit.export_pdf', args=[self.report.id, self.visit.id])
+        )
+        self.assertEqual(daily_pdf.status_code, 200)
+        self.assertContains(daily_pdf, 'REPORTE DIARIO DE SERVICIO')
+        self.assertContains(daily_pdf, 'Se reemplazó el conector del primer día')
+        self.assertNotContains(daily_pdf, 'Se certificó y entregó el enlace el segundo día')
+
+        daily_word = self.client.get(
+            reverse('reportes.visit.export_word', args=[self.report.id, self.visit.id])
+        )
+        self.assertEqual(daily_word.status_code, 200)
+        self.assertTrue(daily_word.content.startswith(b'PK'))
+
+        consolidated_pdf = self.client.get(
+            reverse('reportes.export_pdf', args=[self.report.id])
+        )
+        self.assertContains(consolidated_pdf, 'Se reemplazó el conector del primer día')
+        self.assertContains(consolidated_pdf, 'Se certificó y entregó el enlace el segundo día')
+
+        consolidated_word = self.client.get(
+            reverse('reportes.export_word', args=[self.report.id])
+        )
+        with ZipFile(BytesIO(consolidated_word.content)) as word_file:
+            document_xml = word_file.read('word/document.xml')
+            self.assertIn('primer día'.encode('utf-8'), document_xml)
+            self.assertIn('segundo día'.encode('utf-8'), document_xml)
 
     def test_extra_visit_appears_only_for_its_selected_internal_users(self):
         previous_support = CustomUser.objects.create_user(
@@ -715,6 +826,136 @@ class ReportPermissionTests(TestCase):
         response = self.client.post(reverse('reportes.destroy', args=[self.report.id]))
         self.assertEqual(response.status_code, 302)
         self.assertTrue(Report.objects.filter(pk=self.report.id).exists())
+
+    def test_report_index_filters_by_client_date_status_and_overdue(self):
+        self.report.fecha = '2026-12-08'
+        self.report.status = Report.STATUS_COMPLETADO
+        self.report.save(update_fields=['fecha', 'status', 'updated_at'])
+        pending_report = Report.objects.create(
+            cliente='Cliente Distinto',
+            fecha='2026-12-10',
+            status=Report.STATUS_ASIGNADO,
+            tecnicos=self.tecnico.name,
+            created_by=self.tecnico,
+            fecha_limite_entrega=timezone.now() - timedelta(hours=2),
+        )
+        self.client.login(email=self.tecnico.email, password='password123')
+
+        by_client = self.client.get(reverse('reportes.index'), {'q': 'Cliente Report'})
+        self.assertContains(by_client, self.report.cliente)
+        self.assertNotContains(by_client, pending_report.cliente)
+
+        by_date = self.client.get(reverse('reportes.index'), {'fecha': '2026-12-10'})
+        self.assertContains(by_date, pending_report.cliente)
+        self.assertNotContains(by_date, self.report.cliente)
+
+        by_status = self.client.get(reverse('reportes.index'), {'estado': Report.STATUS_ASIGNADO})
+        self.assertContains(by_status, pending_report.cliente)
+        self.assertNotContains(by_status, self.report.cliente)
+
+        overdue = self.client.get(reverse('reportes.index'), {'estado': 'vencido'})
+        self.assertContains(overdue, pending_report.cliente)
+        self.assertNotContains(overdue, self.report.cliente)
+        self.assertContains(overdue, '1 de 2 registro(s)')
+
+    def test_report_dashboard_exposes_pdf_and_word_exports(self):
+        self.client.login(email=self.tecnico.email, password='password123')
+        ReportPhoto.objects.create(
+            report=self.report,
+            user=self.tecnico,
+            path='reportes/evidencia-prueba-inexistente.jpg',
+            descripcion='Evidencia de prueba',
+        )
+        ReporteVisita.objects.create(
+            reporte=self.report,
+            fecha='2026-12-08',
+            hora_inicio='10:30',
+            hora_fin='13:30',
+            personal='Alejandro',
+        )
+
+        dashboard_response = self.client.get(reverse('reportes.index'))
+        self.assertEqual(dashboard_response.status_code, 200)
+        self.assertContains(
+            dashboard_response,
+            reverse('reportes.export_pdf', args=[self.report.id]),
+        )
+        self.assertContains(
+            dashboard_response,
+            reverse('reportes.export_word', args=[self.report.id]),
+        )
+
+        pdf_response = self.client.get(reverse('reportes.export_pdf', args=[self.report.id]))
+        self.assertEqual(pdf_response.status_code, 200)
+        self.assertContains(pdf_response, 'gds-logo-styled.png')
+        self.assertContains(pdf_response, 'Imprimir / Guardar como PDF')
+        self.assertContains(pdf_response, f'Subida por: {self.tecnico.name}')
+
+        word_response = self.client.get(reverse('reportes.export_word', args=[self.report.id]))
+        self.assertEqual(word_response.status_code, 200)
+        self.assertEqual(
+            word_response['Content-Type'],
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        )
+        self.assertIn('Reporte_Tecnico_', word_response['Content-Disposition'])
+        self.assertTrue(word_response.content.startswith(b'PK'))
+        with ZipFile(BytesIO(word_response.content)) as word_file:
+            package_files = word_file.namelist()
+            self.assertTrue(any(name.startswith('word/media/') for name in package_files))
+            header_xml = b''.join(
+                word_file.read(name)
+                for name in package_files
+                if name.startswith('word/header') and name.endswith('.xml')
+            )
+            self.assertIn(b'REPORTE T', header_xml)
+            document_xml = word_file.read('word/document.xml')
+            self.assertIn(b'Subida por:', document_xml)
+            self.assertIn(self.tecnico.name.encode('utf-8'), document_xml)
+            self.assertIn(b'Visita / Fecha', document_xml)
+            self.assertIn(b'Traslado oficina', document_xml)
+            self.assertIn(b'Personal / externos', document_xml)
+
+    def test_report_word_normalizes_evidence_to_uniform_grid(self):
+        self.client.login(email=self.tecnico.email, password='password123')
+        with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            evidence_dir = os.path.join(media_root, 'reportes')
+            os.makedirs(evidence_dir, exist_ok=True)
+            Image.new('RGB', (1600, 600), '#2563eb').save(
+                os.path.join(evidence_dir, 'horizontal.jpg'), format='JPEG'
+            )
+            Image.new('RGB', (500, 1400), '#16a34a').save(
+                os.path.join(evidence_dir, 'vertical.webp'), format='WEBP'
+            )
+            ReportPhoto.objects.create(
+                report=self.report,
+                user=self.tecnico,
+                path='reportes/horizontal.jpg',
+                descripcion='Primera evidencia',
+            )
+            ReportPhoto.objects.create(
+                report=self.report,
+                user=self.proyectista,
+                path='/media/reportes/vertical.webp',
+                descripcion='Segunda evidencia',
+            )
+
+            response = self.client.get(reverse('reportes.export_word', args=[self.report.id]))
+            self.assertEqual(response.status_code, 200)
+            with ZipFile(BytesIO(response.content)) as word_file:
+                normalized_sizes = []
+                for name in word_file.namelist():
+                    if not name.startswith('word/media/'):
+                        continue
+                    try:
+                        with Image.open(BytesIO(word_file.read(name))) as image:
+                            if image.size == (1200, 800):
+                                normalized_sizes.append(image.size)
+                    except Exception:
+                        continue
+                self.assertGreaterEqual(len(normalized_sizes), 2)
+                document_xml = word_file.read('word/document.xml')
+                self.assertIn(b'Foto 1.', document_xml)
+                self.assertIn(b'Foto 2.', document_xml)
 
 
 class ReportExpenseAdminTests(TestCase):
@@ -1271,3 +1512,314 @@ class ReportDeliveryDeadlineTests(TestCase):
         self.report.refresh_from_db()
         self.assertEqual(self.report.cliente, 'Cliente SLA Test Actualizado')
 
+
+class ReportPaymentMethodTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.admin = CustomUser.objects.create_user(
+            email='admin_pago@test.com',
+            username='admin_pago',
+            password='password123',
+            name='Admin Pago',
+            role='admin',
+        )
+        self.report = Report.objects.create(
+            cliente='Cliente Pago Test',
+            tecnicos='Tecnico Pago',
+            created_by=self.admin,
+            forma_pago='Credito',
+        )
+
+    def test_transferencia_option_renders_and_saves(self):
+        self.client.login(email=self.admin.email, password='password123')
+
+        create_res = self.client.get(reverse('reportes.create'))
+        self.assertEqual(create_res.status_code, 200)
+        self.assertContains(create_res, '<option value="Transferencia">Transferencia</option>')
+        self.assertContains(create_res, 'window.CURRENT_USER_NAME = "Admin Pago";')
+
+        update_res = self.client.post(
+            reverse('reportes.update', args=[self.report.id]),
+            {'cliente': self.report.cliente, 'forma_pago': 'Transferencia'},
+        )
+        self.assertEqual(update_res.status_code, 302)
+
+        self.report.refresh_from_db()
+        self.assertEqual(self.report.forma_pago, 'Transferencia')
+
+        edit_res = self.client.get(reverse('reportes.edit', args=[self.report.id]))
+        self.assertEqual(edit_res.status_code, 200)
+        self.assertContains(edit_res, '<option value="Transferencia" selected>Transferencia</option>')
+
+    def test_technician_cannot_see_or_change_payment_method(self):
+        technician = CustomUser.objects.create_user(
+            email='tecnico_pago@test.com',
+            username='tecnico_pago',
+            password='password123',
+            name='Tecnico Pago',
+            role='tecnicos',
+        )
+        self.client.login(email=technician.email, password='password123')
+
+        edit_res = self.client.get(reverse('reportes.edit', args=[self.report.id]))
+        self.assertEqual(edit_res.status_code, 200)
+        self.assertNotContains(edit_res, 'name="forma_pago"')
+
+        update_res = self.client.post(
+            reverse('reportes.update', args=[self.report.id]),
+            {'cliente': self.report.cliente, 'forma_pago': 'Cheque'},
+        )
+        self.assertEqual(update_res.status_code, 302)
+        self.report.refresh_from_db()
+        self.assertEqual(self.report.forma_pago, 'Credito')
+
+        autosave_res = self.client.post(
+            reverse('reportes.live_autosave', args=[self.report.id]),
+            data=json.dumps({'forma_pago': 'Contado'}),
+            content_type='application/json',
+        )
+        self.assertEqual(autosave_res.status_code, 200)
+        self.report.refresh_from_db()
+        self.assertEqual(self.report.forma_pago, 'Credito')
+
+
+class MultiTechnicianPhotoTests(TestCase):
+    def setUp(self):
+        self._media_dir = tempfile.mkdtemp()
+        self._media_override = override_settings(MEDIA_ROOT=self._media_dir)
+        self._media_override.enable()
+        self.addCleanup(self._media_override.disable)
+        self.addCleanup(shutil.rmtree, self._media_dir, True)
+        self.client = Client()
+        self.admin = CustomUser.objects.create_user(
+            email='admin_multi_photo@test.com',
+            username='admin_multi_photo',
+            password='password123',
+            name='Admin Fotos',
+            role='admin',
+        )
+        self.tech_a = CustomUser.objects.create_user(
+            email='tech_a_photo@test.com',
+            username='tech_a_photo',
+            password='password123',
+            name='Tecnico Alfa',
+            role='tecnicos',
+        )
+        self.tech_b = CustomUser.objects.create_user(
+            email='tech_b_photo@test.com',
+            username='tech_b_photo',
+            password='password123',
+            name='Tecnico Beta',
+            role='tecnicos',
+        )
+        self.report = Report.objects.create(
+            cliente='Cliente Multi Tecnico',
+            tecnicos=f'{self.tech_a.name}, {self.tech_b.name}',
+            status=Report.STATUS_EN_PROGRESO,
+            created_by=self.admin,
+        )
+
+    def test_multi_tech_photos_show_author_and_restrict_delete(self):
+        # Técnico A sube su foto
+        self.client.login(email=self.tech_a.email, password='password123')
+        img_a = SimpleUploadedFile('foto_alfa.jpg', b'alfa-bytes', content_type='image/jpeg')
+        res_a = self.client.post(
+            reverse('reportes.live_upload_photo', args=[self.report.id]),
+            {'fotos': img_a, 'descripcion': 'Tablero principal'},
+        )
+        self.assertEqual(res_a.status_code, 200)
+        data_a = res_a.json()
+        self.assertEqual(data_a['photos'][0]['uploaded_by'], 'Tecnico Alfa')
+        self.assertTrue(data_a['photos'][0]['can_delete'])
+        photo_a_id = data_a['photos'][0]['id']
+
+        # Técnico B sube su foto
+        self.client.login(email=self.tech_b.email, password='password123')
+        img_b = SimpleUploadedFile('foto_beta.jpg', b'beta-bytes', content_type='image/jpeg')
+        res_b = self.client.post(
+            reverse('reportes.live_upload_photo', args=[self.report.id]),
+            {'fotos': img_b, 'descripcion': 'Rack secundario'},
+        )
+        self.assertEqual(res_b.status_code, 200)
+        data_b = res_b.json()
+        self.assertEqual(data_b['photos'][0]['uploaded_by'], 'Tecnico Beta')
+        photo_b_id = data_b['photos'][0]['id']
+
+        # En edit.html de Técnico B: ve ambos autores, pero solo tiene botón borrar en su propia foto
+        edit_b = self.client.get(reverse('reportes.edit', args=[self.report.id]))
+        self.assertEqual(edit_b.status_code, 200)
+        self.assertContains(edit_b, 'Tecnico Alfa')
+        self.assertContains(edit_b, 'Tecnico Beta')
+        self.assertNotContains(edit_b, f'eliminarFotoEnVivo({photo_a_id})')
+        self.assertContains(edit_b, f'eliminarFotoEnVivo({photo_b_id})')
+
+        # Técnico B no puede eliminar la foto de Técnico A ni en vivo ni en update()
+        del_forbidden = self.client.post(
+            reverse('reportes.live_delete_photo', args=[self.report.id, photo_a_id])
+        )
+        self.assertEqual(del_forbidden.status_code, 403)
+        self.assertTrue(ReportPhoto.objects.filter(pk=photo_a_id).exists())
+
+        self.client.post(
+            reverse('reportes.update', args=[self.report.id]),
+            {'cliente': self.report.cliente, 'deleted_photos': [str(photo_a_id)]},
+        )
+        self.assertTrue(ReportPhoto.objects.filter(pk=photo_a_id).exists())
+
+        # Admin consulta live_feed y monitor.html: ve ambos autores y puede borrar cualquier foto
+        self.client.login(email=self.admin.email, password='password123')
+        feed_res = self.client.get(reverse('reportes.live_feed', args=[self.report.id]))
+        self.assertEqual(feed_res.status_code, 200)
+        feed_photos = feed_res.json()['photos']
+        self.assertEqual({p['uploaded_by'] for p in feed_photos}, {'Tecnico Alfa', 'Tecnico Beta'})
+        self.assertTrue(all(p['can_delete'] for p in feed_photos))
+
+        mon_res = self.client.get(reverse('reportes.live_monitor', args=[self.report.id]))
+        self.assertEqual(mon_res.status_code, 200)
+        self.assertContains(mon_res, 'Tecnico Alfa')
+        self.assertContains(mon_res, 'Tecnico Beta')
+
+        del_admin = self.client.post(
+            reverse('reportes.live_delete_photo', args=[self.report.id, photo_a_id])
+        )
+        self.assertEqual(del_admin.status_code, 200)
+        self.assertFalse(ReportPhoto.objects.filter(pk=photo_a_id).exists())
+
+
+class ExternalExpensesImportTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.admin = CustomUser.objects.create_user(
+            email='admin_ext_exp@test.com',
+            username='admin_ext_exp',
+            password='password123',
+            name='Admin Externo',
+            role='admin',
+        )
+        self.tecnico = CustomUser.objects.create_user(
+            email='tech_ext_exp@test.com',
+            username='tech_ext_exp',
+            password='password123',
+            name='Tecnico Externo',
+            role='tecnicos',
+        )
+        self.report = Report.objects.create(
+            cliente='Cliente TAGs Test',
+            created_by=self.admin,
+        )
+
+    def test_non_admin_cannot_preview_or_import_external_expenses(self):
+        self.client.login(email=self.tecnico.email, password='password123')
+        prev_res = self.client.get(reverse('reportes.admin_expenses_external_preview', args=[self.report.id]))
+        self.assertEqual(prev_res.status_code, 403)
+        imp_res = self.client.post(
+            reverse('reportes.admin_expenses_external_import', args=[self.report.id]),
+            data=json.dumps({'items': []}),
+            content_type='application/json',
+        )
+        self.assertEqual(imp_res.status_code, 403)
+
+    def test_preview_and_import_external_tags_prevents_duplicates(self):
+        self.client.login(email=self.admin.email, password='password123')
+
+        mock_payload = {
+            'results': [
+                {
+                    'id': 901,
+                    'tipo': 'TAG / Caseta',
+                    'caseta': 'Caseta Plan del Río',
+                    'tag': 'IMDM-4421',
+                    'monto': '186.50',
+                    'fecha': '2026-12-08',
+                    'conductor': {'nombre': 'Alejandro'},
+                    'placas': 'XAL-123-A',
+                },
+                {
+                    'id': 902,
+                    'categoria': 'Gasolina',
+                    'concepto': 'Carga combustible viaje Veracruz',
+                    'total': 750,
+                    'fecha': '2026-12-08T10:15:00-06:00',
+                    'usuario': 'Alejandro',
+                },
+            ]
+        }
+
+        class _DummyHTTPResp:
+            def __init__(self, body_bytes):
+                self._body = body_bytes
+
+            def read(self):
+                return self._body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+        captured = {}
+
+        def _fake_urlopen(req, timeout=15):
+            captured['url'] = req.full_url
+            captured['auth'] = req.get_header('Authorization')
+            return _DummyHTTPResp(json.dumps(mock_payload).encode('utf-8'))
+
+        with override_settings(
+            EXTERNAL_EXPENSES_API_BASE_URL='https://flotilla.ejemplo.com',
+            EXTERNAL_EXPENSES_API_PATH='/api/v1/comprobaciones-viaje/',
+            EXTERNAL_EXPENSES_API_TOKEN='token-demo-123',
+        ):
+            with patch('reportes.external_expenses.urllib.request.urlopen', side_effect=_fake_urlopen):
+                prev_res = self.client.get(
+                    reverse('reportes.admin_expenses_external_preview', args=[self.report.id]),
+                    {'fecha_inicio': '2026-12-01'},
+                )
+                self.assertEqual(prev_res.status_code, 200)
+                self.assertEqual(captured['auth'], 'Bearer token-demo-123')
+                self.assertIn('/api/v1/comprobaciones-viaje/?fecha_inicio=2026-12-01', captured['url'])
+
+                prev_data = prev_res.json()
+                self.assertTrue(prev_data['success'])
+                self.assertEqual(prev_data['count'], 2)
+                self.assertEqual(prev_data['items'][0]['category'], ReportExpense.CATEGORY_TOLLS)
+                self.assertEqual(prev_data['items'][1]['category'], ReportExpense.CATEGORY_FUEL)
+                self.assertFalse(prev_data['items'][0]['already_imported'])
+
+                # Importar ambos gastos
+                imp_res = self.client.post(
+                    reverse('reportes.admin_expenses_external_import', args=[self.report.id]),
+                    data=json.dumps({'items': prev_data['items']}),
+                    content_type='application/json',
+                )
+                self.assertEqual(imp_res.status_code, 200)
+                imp_data = imp_res.json()
+                self.assertEqual(imp_data['created_count'], 2)
+                self.assertEqual(imp_data['skipped_count'], 0)
+                self.assertEqual(ReportExpense.objects.filter(report=self.report).count(), 2)
+
+                # Re-importar mismos registros: debe omitir duplicados
+                imp_dup = self.client.post(
+                    reverse('reportes.admin_expenses_external_import', args=[self.report.id]),
+                    data=json.dumps({'items': prev_data['items']}),
+                    content_type='application/json',
+                )
+                self.assertEqual(imp_dup.status_code, 200)
+                self.assertEqual(imp_dup.json()['created_count'], 0)
+                self.assertEqual(imp_dup.json()['skipped_count'], 2)
+
+                # Nueva vista previa debe marcarlos ya importados
+                prev_again = self.client.get(
+                    reverse('reportes.admin_expenses_external_preview', args=[self.report.id])
+                )
+                self.assertTrue(prev_again.json()['items'][0]['already_imported'])
+                self.assertEqual(prev_again.json()['items'][0]['imported_report_id'], self.report.id)
+
+                # Preview vía POST con token explícito funciona también
+                post_prev = self.client.post(
+                    reverse('reportes.admin_expenses_external_preview', args=[self.report.id]),
+                    data=json.dumps({'base_url': 'https://flotilla.ejemplo.com', 'token': 'token-ui-test'}),
+                    content_type='application/json',
+                )
+                self.assertEqual(post_prev.status_code, 200)
+                self.assertEqual(captured['auth'], 'Bearer token-ui-test')

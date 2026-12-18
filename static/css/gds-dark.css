@@ -103,7 +103,7 @@ body.gds-dark-theme .mobile-app-header {
   right: 0 !important;
   width: 100% !important;
   height: 60px !important;
-  z-index: 99999 !important;
+  z-index: 9980 !important;
   box-sizing: border-box !important;
   background: rgba(5, 11, 20, .94) !important;
   border-color: rgba(91,156,255,.16) !important;

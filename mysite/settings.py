@@ -13,14 +13,21 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 import os
 from pathlib import Path
 
-try:
-    from dotenv import load_dotenv
-    load_dotenv()
-except ImportError:
-    pass
-
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+_env_file = BASE_DIR / '.env'
+try:
+    from dotenv import load_dotenv
+    load_dotenv(_env_file)
+except ImportError:
+    if _env_file.exists():
+        for _raw_line in _env_file.read_text(encoding='utf-8').splitlines():
+            _line = _raw_line.strip()
+            if not _line or _line.startswith('#') or '=' not in _line:
+                continue
+            _key, _val = _line.split('=', 1)
+            os.environ.setdefault(_key.strip(), _val.strip().strip('"').strip("'"))
 
 
 # Quick-start development settings - unsuitable for production
@@ -32,14 +39,17 @@ SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-$)mt4!&8*royno%jn6+l1
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DEBUG', 'True').strip().lower() in ('true', '1', 'yes')
 
+_internal_hosts = ['localhost', '127.0.0.1', '0.0.0.0', 'nginx', 'web', 'gds-nginx', 'gds-web']
 _allowed_hosts_env = os.environ.get('ALLOWED_HOSTS', '').strip()
 if _allowed_hosts_env:
     ALLOWED_HOSTS = [h.strip() for h in _allowed_hosts_env.split(',') if h.strip()]
+    if '*' not in ALLOWED_HOSTS:
+        for _host in _internal_hosts:
+            if _host not in ALLOWED_HOSTS:
+                ALLOWED_HOSTS.append(_host)
 else:
     ALLOWED_HOSTS = [
-        'localhost',
-        '127.0.0.1',
-        '0.0.0.0',
+        *_internal_hosts,
         '.ngrok-free.dev',
         'ochlocratical-sharie-arrowlike.ngrok-free.dev',
     ]
@@ -74,6 +84,7 @@ INSTALLED_APPS = [
     'usuarios',
     'ai_assistant',
     'external_api',
+    'mobile_api.apps.MobileApiConfig',
 ]
 
 GDS_EXTERNAL_API_TOKEN = os.environ.get('GDS_EXTERNAL_API_TOKEN', 'gds-dev-api-token-change-me')
@@ -204,6 +215,18 @@ X_FRAME_OPTIONS = 'SAMEORIGIN'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+# Allow larger multi-photo batches when creating/uploading report evidence
+DATA_UPLOAD_MAX_NUMBER_FILES = 200
+
 # Gemini AI Assistant
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '').strip()
 GEMINI_MODEL   = os.environ.get('GEMINI_MODEL', 'gemini-2.0-flash').strip()
+
+# Sistema externo de comprobaciones de viaje (TAGs / casetas / combustible)
+EXTERNAL_EXPENSES_API_BASE_URL = os.environ.get('EXTERNAL_EXPENSES_API_BASE_URL', '').strip().rstrip('/')
+EXTERNAL_EXPENSES_API_PATH = os.environ.get('EXTERNAL_EXPENSES_API_PATH', '/api/v1/comprobaciones-viaje/').strip() or '/api/v1/comprobaciones-viaje/'
+EXTERNAL_EXPENSES_API_TOKEN = os.environ.get('EXTERNAL_EXPENSES_API_TOKEN', '').strip()
+EXTERNAL_EXPENSES_API_TIMEOUT = int(os.environ.get('EXTERNAL_EXPENSES_API_TIMEOUT', '15'))
+
+# Mobile API: HTTPS mandatory; opt-in HTTP only with DEBUG=True.
+MOBILE_API_ALLOW_INSECURE_DEV = os.environ.get('MOBILE_API_ALLOW_INSECURE_DEV', 'False').strip().lower() in ('true', '1', 'yes')

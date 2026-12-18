@@ -1225,7 +1225,7 @@ body.gds-dark-theme .material-sheet-image-wrap {
   }
 }
 </style>
-<link rel="stylesheet" href="{% static 'css/site-survey-create-dark.css' %}?v=20260826-diagrams1">
+<link rel="stylesheet" href="{% static 'css/site-survey-create-dark.css' %}?v=20261209-pdf-diagrams1">
 {% endblock %}
 
 {% block extra_styles %}
@@ -1267,7 +1267,7 @@ body.gds-dark-theme .material-sheet-image-wrap {
     }
 
     .g-shell {
-      padding-bottom: 125px !important;
+      padding-bottom: 152px !important;
     }
 
     /* Topbar compacta */
@@ -1275,6 +1275,7 @@ body.gds-dark-theme .material-sheet-image-wrap {
       margin-bottom: 14px !important;
       padding-bottom: 12px !important;
       gap: 10px !important;
+      flex-wrap: wrap !important;
     }
 
     .g-topbar-left h1 {
@@ -1342,7 +1343,7 @@ body.gds-dark-theme .material-sheet-image-wrap {
     }
 
     .g-input, .g-select, .g-textarea, .input, select.input, textarea.input {
-      font-size: 13.5px !important;
+      font-size: 16px !important;
       min-height: 44px !important;
       padding: 8px 12px !important;
       border-radius: 12px !important;
@@ -1377,20 +1378,25 @@ body.gds-dark-theme .material-sheet-image-wrap {
     }
 
     /* Floating Submit Bar — flotar limpio sobre la barra inferior */
-    .g-submit-bar,
-    body.gds-dark-theme .g-submit-bar {
+    .g-submit-bar {
       position: fixed !important;
-      bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
+      bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important;
       left: 10px !important;
       right: 10px !important;
-      z-index: 9980 !important;
+      z-index: 9975 !important;
       margin: 0 !important;
       padding: 10px 14px !important;
       border-radius: 18px !important;
+      background: rgba(255, 255, 255, 0.96) !important;
+      border: 1px solid #cbd8e5 !important;
+      box-shadow: 0 -8px 24px rgba(16, 32, 51, 0.14) !important;
+      backdrop-filter: blur(16px) !important;
+    }
+
+    body.gds-dark-theme .g-submit-bar {
       background: rgba(8, 20, 36, 0.96) !important;
       border: 1px solid rgba(142, 197, 255, 0.26) !important;
       box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.45) !important;
-      backdrop-filter: blur(16px) !important;
     }
 
     .g-submit-info {
@@ -1905,10 +1911,10 @@ body.gds-dark-theme .material-sheet-image-wrap {
                   <div class="diagram-upload-icon"><i data-lucide="building-2"></i></div>
                   <div>
                     <strong>GDS</strong>
-                    <span>Planos, croquis o diagramas generados por el equipo interno.</span>
+                    <span>Imágenes o PDF generados por el equipo interno.</span>
                   </div>
                 </div>
-                <input id="diagramGdsInput" type="file" name="diagramas_gds" accept="image/*" multiple hidden>
+                <input id="diagramGdsInput" type="file" name="diagramas_gds" accept="image/*,application/pdf,.pdf" multiple hidden>
                 <button type="button" class="diagram-upload-btn" data-diagram-trigger="diagramGdsInput">
                   <i data-lucide="upload-cloud" style="width:15px;height:15px;"></i>
                   Subir planos GDS
@@ -1923,10 +1929,10 @@ body.gds-dark-theme .material-sheet-image-wrap {
                   <div class="diagram-upload-icon"><i data-lucide="landmark"></i></div>
                   <div>
                     <strong>Cliente</strong>
-                    <span>Planos, diagramas o referencias proporcionadas por el cliente.</span>
+                    <span>Imágenes o PDF proporcionados por el cliente.</span>
                   </div>
                 </div>
-                <input id="diagramClienteInput" type="file" name="diagramas_cliente" accept="image/*" multiple hidden>
+                <input id="diagramClienteInput" type="file" name="diagramas_cliente" accept="image/*,application/pdf,.pdf" multiple hidden>
                 <button type="button" class="diagram-upload-btn" data-diagram-trigger="diagramClienteInput">
                   <i data-lucide="upload-cloud" style="width:15px;height:15px;"></i>
                   Subir planos cliente
@@ -2241,7 +2247,7 @@ body.gds-dark-theme .material-sheet-image-wrap {
   window.AI_AUDIO_URL   = '{% url "ai.process_audio" %}';
   window.CSRF_TOKEN     = '{{ csrf_token }}';
 </script>
-<script src="{% static 'js/site-survey-create.js' %}?v=20261001-mapfix1"></script>
+<script src="{% static 'js/site-survey-create.js' %}?v=20261209-pdf-diagrams1"></script>
 <script>
   // Photo count sync with sidebar
   const oldRenderPhotos = window.renderPhotos;

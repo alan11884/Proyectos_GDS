@@ -492,6 +492,20 @@ body.gds-dark-theme .g-shell:has(#formReporte) .g-photo-card {
   box-shadow: 0 18px 40px rgba(0, 0, 0, .22) !important;
 }
 
+body.gds-dark-theme .g-shell:has(#formReporte) .g-photo-meta {
+  background: rgba(5, 12, 24, .82) !important;
+  border-top: 1px solid rgba(142, 197, 255, .15) !important;
+  color: #94a3b8 !important;
+}
+
+body.gds-dark-theme .g-shell:has(#formReporte) .g-photo-author {
+  color: #e2e8f0 !important;
+}
+
+body.gds-dark-theme .g-shell:has(#formReporte) .g-photo-time {
+  color: #94a3b8 !important;
+}
+
 body.gds-dark-theme .g-shell:has(#formReporte) .g-photo-desc {
   background: rgba(5, 12, 24, .72) !important;
   border-top: 1px solid rgba(142, 197, 255, .15) !important;

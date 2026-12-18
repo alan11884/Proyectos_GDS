@@ -6,7 +6,7 @@
 {% block header_subtitle %}Servicios › Registro Técnico{% endblock %}
 
 {% block styles %}
-<link rel="stylesheet" href="{% static 'css/reportes-create.css' %}?v=20261029-signature-dialog-v2">
+<link rel="stylesheet" href="{% static 'css/reportes-create.css' %}?v=20261208-photo-card-spacing-v2">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -422,8 +422,10 @@ body:not(.gds-dark-theme) {
 }
 
 /* ── Grids ──────────────────────────────────────────────── */
-.g-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
-.g-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.g-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-bottom: 20px; }
+.g-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 20px; }
+.g-grid-2:last-child, .g-grid-3:last-child { margin-bottom: 0; }
+.g-grid-2 > .g-field, .g-grid-3 > .g-field { margin-bottom: 0; }
 
 /* ── AI Inline Actions ──────────────────────────────────── */
 .g-field-head {
@@ -1362,7 +1364,7 @@ body:not(.gds-dark-theme) .time-stamp-btn.is-marked .time-stamp-copy small {
 }
 
 </style>
-<link rel="stylesheet" href="{% static 'css/reportes-create-dark.css' %}?v=20261030-dark-hero-steps">
+<link rel="stylesheet" href="{% static 'css/reportes-create-dark.css' %}?v=20261208-photo-card-spacing-v2">
 {% endblock %}
 
 {% block content %}
@@ -1529,6 +1531,16 @@ body:not(.gds-dark-theme) .time-stamp-btn.is-marked .time-stamp-copy small {
                   <div class="chips visit-personnel-chips" style="margin-top:8px;"></div>
                   <input type="hidden" name="visita_personal" class="visit-personnel-input">
                 </div>{% endif %}
+                <div class="g-field" style="margin:14px 0 0;">
+                  <label>Conductor de esta visita <span class="g-chip g-chip-opt" style="margin-left:6px;">Opcional</span></label>
+                  <select name="visita_conductor_id" class="g-input visit-driver-select">
+                    <option value="">Sin conductor asignado</option>
+                    {% for conductor in conductores %}
+                      <option value="{{ conductor.id }}">{{ conductor.name }} · {{ conductor.get_role_display }}</option>
+                    {% endfor %}
+                  </select>
+                  <p class="g-helper">Este identificador se comparte con Parque Vehicular para coordinar el traslado.</p>
+                </div>
                 <div class="g-field" style="margin:14px 0 0;">
                   <label>Colaboradores externos de esta visita</label>
                   <textarea name="visita_colaboradores_externos" class="g-textarea" style="min-height:80px;" placeholder="Nombre, empresa, contacto o función de apoyo"></textarea>
@@ -1778,16 +1790,19 @@ body:not(.gds-dark-theme) .time-stamp-btn.is-marked .time-stamp-copy small {
             <span class="g-chip g-chip-opt">Opcional</span>
           </div>
           <div class="g-sec-body">
-            <div class="g-grid-2">
-              <div class="g-field">
-                <label>Forma de pago</label>
-                <select name="forma_pago" class="g-select">
-                  <option value="Credito">Crédito</option>
-                  <option value="Contado">Contado</option>
-                  <option value="Cheque">Cheque</option>
-                </select>
+            {% if user.role == 'admin' or user.role == 'admin_ventas' or user.role == 'cotizadores' %}
+              <div class="g-grid-2">
+                <div class="g-field">
+                  <label>Forma de pago</label>
+                  <select name="forma_pago" class="g-select">
+                    <option value="Credito">Crédito</option>
+                    <option value="Contado">Contado</option>
+                    <option value="Cheque">Cheque</option>
+                    <option value="Transferencia">Transferencia</option>
+                  </select>
+                </div>
               </div>
-            </div>
+            {% endif %}
             <div class="g-grid-2">
               <div class="g-field"><label>Validado en sitio por</label><input name="validado_por" class="g-input" placeholder="Nombre completo de quien recibe"></div>
               <div class="g-field"><label>Referencia / Puesto</label><input name="validado_ref" class="g-input" placeholder="Ej. Gerente de Sucursal"></div>
@@ -1895,8 +1910,11 @@ body:not(.gds-dark-theme) .time-stamp-btn.is-marked .time-stamp-copy small {
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/reportes-create.js' %}?v=20261028-live-photos-v2"></script>
-<script>window.CAN_ASSIGN_VISIT_PERSONNEL = {% if user.role == 'admin' %}true{% else %}false{% endif %};</script>
+<script>
+window.CURRENT_USER_NAME = "{{ user.name|default:user.username|escapejs }}";
+window.CAN_ASSIGN_VISIT_PERSONNEL = {% if user.role == 'admin' %}true{% else %}false{% endif %};
+</script>
+<script src="{% static 'js/reportes-create.js' %}?v=20261208-photo-author-v1"></script>
 <script src="{% static 'js/firma-cliente.js' %}?v=20261029-popup3"></script>
 <script>
   const CSRF_TOKEN    = '{{ csrf_token }}';

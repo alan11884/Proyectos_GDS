@@ -652,7 +652,7 @@ body.gds-dark-theme .track-panel p {
 }
 
 @media (max-width: 768px) {
-  body.gds-dark-theme:has(.site-track-page) .content-area {
+  body:has(.site-track-page) .content-area {
     padding: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
@@ -660,7 +660,7 @@ body.gds-dark-theme .track-panel p {
   }
 
   .site-track-page {
-    padding: 10px 8px calc(86px + env(safe-area-inset-bottom, 20px)) !important;
+    padding: 10px 10px calc(104px + env(safe-area-inset-bottom, 20px)) !important;
     min-height: 100vh !important;
   }
 
@@ -757,10 +757,9 @@ body.gds-dark-theme .track-panel p {
   }
 
   .track-metric span {
-    font-size: 9.5px !important;
-    white-space: nowrap !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
+    font-size: 10px !important;
+    white-space: normal !important;
+    line-height: 1.25 !important;
   }
 
   /* Left Track Card (Timeline & Site Info) */

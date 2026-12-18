@@ -6,7 +6,7 @@
 {% block header_subtitle %}Site Survey #{{ survey.id }}{% endblock %}
 
 {% block styles %}
-<link rel="stylesheet" href="{% static 'css/site-survey-seguimiento-dark.css' %}?v=20260821-mobilefix2">
+<link rel="stylesheet" href="{% static 'css/site-survey-seguimiento-dark.css' %}?v=20261214-mobilefix3">
 {% endblock %}
 
 {% block content %}
@@ -258,6 +258,23 @@
         color: #1d4ed8 !important;
         box-shadow: 0 4px 14px rgba(37, 99, 235, 0.16) !important;
         transform: translateY(-1px) !important;
+      }
+      @media (max-width: 640px) {
+        .track-options-strip {
+          padding: 12px !important;
+          gap: 10px !important;
+        }
+        .track-options-tabs {
+          width: 100% !important;
+        }
+        .track-option-tab {
+          flex: 1 1 auto !important;
+          justify-content: space-between !important;
+        }
+        .track-create-variant-btn {
+          width: 100% !important;
+          justify-content: center !important;
+        }
       }
     </style>
 
